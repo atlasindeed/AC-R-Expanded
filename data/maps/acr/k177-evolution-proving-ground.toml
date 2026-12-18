@@ -1,0 +1,21 @@
+# AC:R Evolution: a 27 by 27 tile-scale industrial proving ground, assembled
+# entirely from MoA map 4. Buildings are sparse to keep a straight test route
+# along x=0 and clear deployment areas at both ends. No disc assets in git.
+id = 177
+version = 1
+name = "Evolution Proving Ground"
+sky = 4
+# Two industrial clusters, each on the same lattice as the paving.
+tile = [4, 0, -15000, -22500, 0]
+tile = [4, 1, -15000, -18750, 0]
+tile = [4, 10, -11250, -22500, 1]
+tile = [4, 20, -11250, -18750, 2]
+tile = [4, 21, 15000, 22500, 0]
+tile = [4, 25, 15000, 18750, 2]
+tile = [4, 12, 11250, 22500, 1]
+tile = [4, 55, 11250, 18750, 3]
+fill = [4, 2, -48750, -48750, 48750, 48750, 3750, 0]
+drop = [0, -13, -45000, 0]
+start_1 = [0, -13, -45000, 0]
+start_2 = [0, -13, 45000, 2048]
+area = [-49500, -49500, 49500, 49500]

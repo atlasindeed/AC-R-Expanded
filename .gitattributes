@@ -1,0 +1,3 @@
+# Exact bytes for the M92 review manifest on all checkout platforms.
+docs/preview/*.md text eol=lf
+docs/preview/*.py text eol=lf

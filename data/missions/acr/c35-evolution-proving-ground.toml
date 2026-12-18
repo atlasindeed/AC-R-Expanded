@@ -1,0 +1,25 @@
+# Evolution 1.98 technical demonstration, not final campaign content.
+id        = "C35"
+name      = "Proving Ground"
+requester = "Chrome"
+map       = 177
+reward    = 30000
+time      = "8:00"
+layout    = "none"
+fence     = 49500
+start_at  = [0, -13, -45000, 0]
+add_from  = 16
+add = [4, 2500, -25, -37500, 2048]
+add = [4, -2500, -25, -15000, 2048]
+add = [4, 2500, -25, 0, 2048]
+add = [4, -2500, -25, 15000, 2048]
+add = [5, 2500, -25, 37500, 2048]
+add = [5, -2500, -25, 41250, 2048]
+enemy_damage = 50
+enemy_impact = 50
+win = "destroy all"
+pages = [
+  "We have opened a new industrial\nproving ground. Hostile MTs have\nentered the district.",
+  "Advance north through the site.\nDestroy @1all six hostile units@0.\nKeep inside the perimeter.",
+  "Theater: Industrial proving ground\nEnemy forces: MT x4 / AC unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

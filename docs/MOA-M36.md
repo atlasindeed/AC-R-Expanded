@@ -1,0 +1,11 @@
+# M36 — cross-track flight feedback
+
+Baseline M35 (b4ecfe9). Recovered uncommitted cross-track correction and native trace from the working tree. Flight feedback now holds the launch column during ascent and steers on both body-relative axes during crossing and descent. Final refinement applies velocity-aware braking on both axes even inside the position deadband. The controller emits ordinary inputs only and never changes the observed fighter. Fixed heading, flight budget, and original gameplay mechanics remain unchanged.
+
+Opt-in `ACR_MISSION_FLIGHT_TRACE=1` logs the commanded input, position, velocity, yaw, energy, AP, stagger and recovery at predicted movement-step boundaries. Commands can still be masked by battle integration; the trace is not a direct record of applied acceleration.
+
+Interim original-disc Destroy Cannon trace: first bomb planted; clearance 800 selected after three candidates, predicted 101 movement ticks. At tick 977 AP dropped from 9642 to 9628 and velocity changed from zero to (2977,0,519) with stagger. Further hits occurred during flight; at 1064 AP fell to 9440 and velocity became (-3730,2024,3062). Landed outside goal at (1613,-2501,234), about 410 units horizontally from (1950,-2500,0), energy 37612. Mission script subsequently reported failure, not victory. Save contains seeded mission completions and does not establish a new settled sortie. Enemy impulses are a confirmed contributor to live trajectory divergence, not necessarily the only cause. No second bomb confirmed.
+
+Final source adds symmetric velocity-aware braking and regression coverage for longitudinal residual velocity near the launch column. All 61 headless targets passed and the native executable linked. Synthetic live navigation still lands at (899,-1,-4) in 54 calls. The included disc trace predates the final braking refinement; final live mission retest, full SDL suite and Windows validation remain outstanding.
+
+Next: assess late-flight landing feasibility after disturbances, bounded hover/reacquisition or replanning, and use actual applied movement ticks for prediction comparison. Do not weaken opponents or alter physics to satisfy QA. Continue broader mission work and Disc 2 integration.

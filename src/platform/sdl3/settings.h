@@ -1,0 +1,98 @@
+/* SYSTEM > SETTINGS > VIDEO and AUDIO, kept in settings.toml beside the
+ * save. VIDEO: fullscreen or a window, the window's size, the fight HUD's
+ * frame (4:3 or wide; F9 in a fight), its colour and the lock sight's
+ * thickness (hud_look.h), smooth or stepped animation (F5), and the speed
+ * settings 3D RESOLUTION, ANTI-ALIASING and FRAME RATE. Also kept
+ * here: AUTO SAVE (the hub's DATA > AUTO SAVE, garage.c).
+ * GRAPHICS: VISUALS (UPGRADED as standard, 2026-12-08: every look beyond
+ * the disc's on; ORIGINAL turns them all off; docs/GRAPHICS.md) and FIGHT
+ * INTRO (on as standard; docs/FIGHT-INTRO.md).
+ * AUDIO: fight sounds, menu sounds, music and controller VIBRATION, 0..10 each. TEST OPPONENT
+ * (Gen 2 builds only): AC TEST's opponent (Gen 1 or the Gen 2 test AC).
+ * The AI brain / style choices were taken off (2026-12-03): computer pilots
+ * fly the original AI in each opponent's own style; docs/AI.md. Changes apply at once;
+ * main.c reads the values and puts them into effect (settings_ui.apply). */
+#ifndef SETTINGS_H
+#define SETTINGS_H
+
+#include "garage.h"
+
+#define SETTINGS_WINDOW_SIZES 5
+
+typedef struct game_settings {
+    int fullscreen;    /* 0 window, 1 fullscreen */
+    int window;        /* index into settings_window_size */
+    int hud_wide;      /* 0 4:3, 1 wide */
+    int smooth_anim;   /* 1 smooth, 0 stepped */
+    int fx_volume;     /* 0..10 */
+    int menu_volume;   /* 0..10 */
+    int music_volume;  /* 0..10 (2026-11-30) */
+    int vibration;     /* SOUND > VIBRATION: controller shake on hits, 0 (off)..10, 7 standard (2026-12-10; rumble.h) */
+    int ai_utility;    /* always 0 (2026-12-03: no longer a setting, not read or written) */
+    int ai_style;      /* always 0, ACR_GEN1_STYLE_NATIVE (same) */
+    int gen2_test;     /* [Gen 2] AC TEST's opponent: 0 its Gen 1 AC, 1 the Armored Core 2 test AC standing
+                          still, 2 the test AC flown by the computer pilot */
+    int world_mirror;  /* 1 maps the discs' way round (2026-11-29 fix), 0 the old mirrored maps;
+                          applies from the next stage loaded (acr_gen1_stage.h) */
+    int hud_color;     /* HUD_LOOK_*: what the fight HUD draws in place of green (0 green, the standard) */
+    int lock_sight;    /* HUD_LOOK_SIGHT_*: 0 small (the game's hairline), 1 medium, 2 large (thicker inward) */
+    int autosave;      /* 1 the game saves by itself (standard); 0 only DATA > SAVE writes the save */
+    /* Speed (2026-12-07, docs/PERFORMANCE.md); looks only, never what happens in a fight: */
+    int render_scale;  /* 3D RESOLUTION: 0 full (standard), 1 1080, 2 720, 3 480 lines at most */
+    int antialias;     /* ANTI-ALIASING: 1 on (standard, 4x where the driver has it), 0 off; from the next start */
+    int frame_cap;     /* FRAME RATE: 0 the screen's own (standard), 1 60 at most, 2 30 at most */
+    /* GRAPHICS (2026-12-07, docs/GRAPHICS.md); looks only. Since 2026-12-08 one row, VISUALS, sets them
+       all (settings_visuals): 1 UPGRADED (standard) every one on, 0 ORIGINAL every one off (the look before them).
+       The fields below follow it; they are no longer settings of their own. */
+    int visuals;
+    int ac_lighting;   /* AC LIGHTING: 0 classic (one fixed light), 1 disc (the stage area's own light) */
+    int flash_lights;  /* FLASH LIGHTS: 1 muzzle flashes, hits and explosions light the ACs near them */
+    int glow;          /* GLOW: 1 a soft halo round flashes, fire, energy shots and boost flames */
+    int shadows;       /* SHADOWS: 0 round (the disc's blob), 1 in the AC's own shape */
+    int contrails;     /* CONTRAILS: 1 white trails behind ACs boosting high and fast under a blue sky */
+    int landing_dust;  /* LANDING DUST: 1 a ring of dust where an AC lands (a splash on water) */
+    int boost_dust;    /* BOOST DUST: 1 dust behind ground boosts and sparks on a skid stop */
+    int damage_smoke;  /* DAMAGE SMOKE: 1 smoke from ACs below half their AP */
+    int splashes;      /* WATER SPLASHES: 1 splashes from steps in water and shots hitting it */
+    int heat_haze;     /* HEAT HAZE (2026-12-08): 1 hot air shimmers behind boosters and at energy barrels */
+    /* FIGHT INTRO (2026-12-07, docs/FIGHT-INTRO.md): 1 (standard) a skippable intro (a glide, the match card,
+       close-ups) before READY in Arena and VS fights (online: the host's), 0 straight to READY as before */
+    int fight_intro;
+    /* [Gen 2] GEN 2 OPPONENT (roadmap step 2): which AC2 AC GEN 2 TEST fights, an index into the
+       import's gen2/ac2/acs.toml (gen2_ac.h; 0 the test AC) */
+    int gen2_opponent;
+} game_settings;
+
+#define SETTINGS_RENDER_SCALES 4
+#define SETTINGS_FRAME_CAPS 3
+/* The 3D's height at most for settings.render_scale (0 = full size). */
+int settings_render_height(int render_scale);
+/* Frames a second at most for settings.frame_cap (0 = the screen's own). */
+int settings_frame_cap_fps(int frame_cap);
+
+#define SETTINGS_PAGE_AI 2
+#define SETTINGS_PAGE_GRAPHICS 3
+
+extern game_settings g_settings;
+
+void settings_defaults(void);
+/* VISUALS: sets every upgrade field from g_settings.visuals. */
+void settings_visuals(void);
+void settings_load(void);
+int  settings_save(void);
+void settings_window_size(int index, int *w, int *h);
+
+typedef struct settings_ui {
+    int page;          /* 0 VIDEO, 1 AUDIO, 2 TEST OPPONENT (Gen 2 builds), 3 GRAPHICS */
+    int cur;
+    int apply;         /* set when a value changed: main.c applies g_settings and clears it */
+    char message[80];
+    int message_ms;
+} settings_ui;
+
+void settings_open(settings_ui *ui, int page);
+/* Returns 1 when the page is left (saved). */
+int  settings_input(settings_ui *ui, garage_action a);
+void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms);
+
+#endif

@@ -1,0 +1,5 @@
+# Gameplay 11 — isolate off-window practice from campaign progression
+
+Recovered Gameplay 10 (3e5d94c), all five package checksums verified. Off-window MoA sorties previously wrote the same DONE/FAILED bits as story contracts even though they did not advance the chapter. This could remove a required future contract or trigger story mail prematurely. Practice now counts sorties and outcomes, retaining successful practice in the existing historical win bit without setting story marks. Failed chain preparation follows the same policy. Ending presentation uses the same chapter-22 predicate as save recovery. No change to combat, pilot, or normal offered-contract settlement.
+
+Regression checks cover practice wins/losses, future Factory availability, no premature ending, and save round trip. Linux Debug core build: 61/61 tests passed. Full SDL build attempted; initial configuration required SDL_UNIX_CONSOLE_BUILD=ON because desktop development libraries are missing, then compilation exceeded the execution window. SDL integration and original-disc runtime not verified. Existing saves with previously contaminated story flags are not automatically rewritten.

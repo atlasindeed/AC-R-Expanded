@@ -1,0 +1,142 @@
+180/180 M91K control rows and 180/180 final automatic-defense rows exactly reproduced
+p5
+  meta  legacy: 28/30 wins, mean AP margin +2548
+  meta  modern:  0/30 wins, mean AP margin -5482
+  mid   legacy: 28/30 wins, mean AP margin +3556
+  mid   modern:  1/30 wins, mean AP margin -3681
+  stock legacy:  0/30 wins, mean AP margin -5675
+  stock modern:  0/30 wins, mean AP margin -7304
+p10
+  meta  legacy: 28/30 wins, mean AP margin +2548
+  meta  modern:  0/30 wins, mean AP margin -5482
+  mid   legacy: 28/30 wins, mean AP margin +3556
+  mid   modern:  1/30 wins, mean AP margin -3681
+  stock legacy:  2/30 wins, mean AP margin -5455
+  stock modern:  0/30 wins, mean AP margin -7384
+p11
+  meta  legacy: 26/30 wins, mean AP margin +2629
+  meta  modern:  0/30 wins, mean AP margin -5325
+  mid   legacy: 28/30 wins, mean AP margin +3556
+  mid   modern:  1/30 wins, mean AP margin -3681
+  stock legacy:  0/30 wins, mean AP margin -5461
+  stock modern:  0/30 wins, mean AP margin -7345
+p12
+  meta  legacy: 25/30 wins, mean AP margin +2216
+  meta  modern:  0/30 wins, mean AP margin -5511
+  mid   legacy: 28/30 wins, mean AP margin +3556
+  mid   modern:  1/30 wins, mean AP margin -3681
+  stock legacy:  0/30 wins, mean AP margin -5417
+  stock modern:  0/30 wins, mean AP margin -7412
+d1
+  meta  legacy: 12/30 wins, mean AP margin -2474
+  meta  modern:  0/30 wins, mean AP margin -7370
+  mid   legacy: 27/30 wins, mean AP margin +2874
+  mid   modern:  0/30 wins, mean AP margin -4503
+  stock legacy:  0/30 wins, mean AP margin -5895
+  stock modern:  0/30 wins, mean AP margin -7300
+d2
+  meta  legacy: 27/30 wins, mean AP margin +2379
+  meta  modern:  0/30 wins, mean AP margin -5772
+  mid   legacy: 29/30 wins, mean AP margin +3907
+  mid   modern:  1/30 wins, mean AP margin -3680
+  stock legacy:  0/30 wins, mean AP margin -5735
+  stock modern:  0/30 wins, mean AP margin -7321
+d3
+  meta  legacy: 64/66 wins, mean AP margin +3927
+  meta  modern: 27/66 wins, mean AP margin -1078
+  mid   legacy: 65/66 wins, mean AP margin +5099
+  mid   modern: 28/66 wins, mean AP margin -293
+  stock legacy:  8/66 wins, mean AP margin -3397
+  stock modern:  0/66 wins, mean AP margin -5523
+d4
+  meta  legacy: 27/30 wins, mean AP margin +3220
+  meta  modern:  0/30 wins, mean AP margin -4137
+  mid   legacy: 30/30 wins, mean AP margin +4068
+  mid   modern:  0/30 wins, mean AP margin -3762
+  stock legacy:  0/30 wins, mean AP margin -5455
+  stock modern:  0/30 wins, mean AP margin -7338
+d5
+  meta  legacy: 27/30 wins, mean AP margin +3220
+  meta  modern:  0/30 wins, mean AP margin -4137
+  mid   legacy: 30/30 wins, mean AP margin +4068
+  mid   modern:  0/30 wins, mean AP margin -3762
+  stock legacy:  0/30 wins, mean AP margin -5455
+  stock modern:  0/30 wins, mean AP margin -7338
+untimed-d0-0
+  meta  legacy: 27/30 wins, mean AP margin +2606
+  meta  modern:  0/30 wins, mean AP margin -5763
+  mid   legacy: 28/30 wins, mean AP margin +4540
+  mid   modern:  1/30 wins, mean AP margin -3770
+  stock legacy:  2/30 wins, mean AP margin -5345
+  stock modern:  0/30 wins, mean AP margin -7378
+untimed-d3-0
+  meta  legacy: 30/30 wins, mean AP margin +3712
+  meta  modern:  0/30 wins, mean AP margin -4251
+  mid   legacy: 30/30 wins, mean AP margin +5161
+  mid   modern:  1/30 wins, mean AP margin -3534
+  stock legacy:  2/30 wins, mean AP margin -5143
+  stock modern:  0/30 wins, mean AP margin -7267
+timed-d0-3
+  meta  legacy: 28/30 wins, mean AP margin +2548
+  meta  modern:  0/30 wins, mean AP margin -5771
+  mid   legacy: 28/30 wins, mean AP margin +3556
+  mid   modern:  0/30 wins, mean AP margin -4251
+  stock legacy:  0/30 wins, mean AP margin -5675
+  stock modern:  0/30 wins, mean AP margin -7382
+timed-d3-3
+  meta  legacy: 29/30 wins, mean AP margin +3427
+  meta  modern:  0/30 wins, mean AP margin -4147
+  mid   legacy: 30/30 wins, mean AP margin +4156
+  mid   modern:  1/30 wins, mean AP margin -3713
+  stock legacy:  0/30 wins, mean AP margin -5363
+  stock modern:  0/30 wins, mean AP margin -7304
+auto
+  meta  legacy: 29/30 wins, mean AP margin +3427
+  meta  modern:  0/30 wins, mean AP margin -4147
+  mid   legacy: 30/30 wins, mean AP margin +4156
+  mid   modern:  1/30 wins, mean AP margin -3713
+  stock legacy:  0/30 wins, mean AP margin -5363
+  stock modern:  0/30 wins, mean AP margin -7304
+foe0-1-d0
+  meta  legacy: 11/12 wins, mean AP margin +4545
+  meta  modern: 12/12 wins, mean AP margin +3386
+  mid   legacy: 11/12 wins, mean AP margin +3859
+  mid   modern: 12/12 wins, mean AP margin +6054
+  stock legacy:  5/12 wins, mean AP margin +156
+  stock modern:  0/12 wins, mean AP margin -2482
+foe0-1-d3
+  meta  legacy: 12/12 wins, mean AP margin +5187
+  meta  modern: 12/12 wins, mean AP margin +5094
+  mid   legacy: 11/12 wins, mean AP margin +4379
+  mid   modern: 12/12 wins, mean AP margin +6224
+  stock legacy:  5/12 wins, mean AP margin -185
+  stock modern:  0/12 wins, mean AP margin -1793
+foe8-1-d0
+  meta  legacy: 11/12 wins, mean AP margin +4615
+  meta  modern:  6/12 wins, mean AP margin -2520
+  mid   legacy: 12/12 wins, mean AP margin +7516
+  mid   modern:  2/12 wins, mean AP margin -3683
+  stock legacy:  2/12 wins, mean AP margin -3140
+  stock modern:  0/12 wins, mean AP margin -6366
+foe8-1-d3
+  meta  legacy: 11/12 wins, mean AP margin +3770
+  meta  modern:  5/12 wins, mean AP margin -2640
+  mid   legacy: 12/12 wins, mean AP margin +6690
+  mid   modern:  5/12 wins, mean AP margin -3102
+  stock legacy:  1/12 wins, mean AP margin -3118
+  stock modern:  0/12 wins, mean AP margin -7224
+foe5-1-d0
+  meta  legacy: 12/12 wins, mean AP margin +4075
+  meta  modern: 10/12 wins, mean AP margin +1959
+  mid   legacy: 12/12 wins, mean AP margin +6585
+  mid   modern: 11/12 wins, mean AP margin +4341
+  stock legacy:  2/12 wins, mean AP margin -1973
+  stock modern:  0/12 wins, mean AP margin -3052
+foe5-1-d3
+  meta  legacy: 12/12 wins, mean AP margin +4075
+  meta  modern: 10/12 wins, mean AP margin +1959
+  mid   legacy: 12/12 wins, mean AP margin +6585
+  mid   modern: 11/12 wins, mean AP margin +4341
+  stock legacy:  2/12 wins, mean AP margin -1973
+  stock modern:  0/12 wins, mean AP margin -3052
+2952 total trials, zero player barrel-aim gun launches

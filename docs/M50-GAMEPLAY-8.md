@@ -1,0 +1,5 @@
+# M50 Gameplay 8 — Arena promotions and campaign saves
+
+US Disc 1 FDAT 206, 80093F80–80093FF0 and ACG1PLUS mission mapping. Rank promotion reads the chapter AFTER gate jumps. A win landing at 5 or 14 moves a lower-ranked player to 30 or 15 respectively, preserving all opponents in relative order. A jump straight to 8 or 15 bypasses that promotion. The earlier chapter gift remains independent. No skipped wins or prize credits. The arena result now saves the hangar after first-win points and incoming mail are recorded.
+
+Linux SDL offscreen, dummy audio, software GL. From the same constructed chapter4.acrsave (M12 XR, 16 points), fresh preference directories, ACR_MISSION direct launch, fast pilot, 640x480. MOA-11 aggressor 21000 ms and MOA-14 evasive 20000 ms both succeeded independently. Each output initial.acrsave is the post-run file. Both show chapter 5 and 20 points, both arena.toml files show rank 30. Settlement logs show part 247, 50000 C and two mails. No continuous campaign claim. Rank 15, relative order, round trip and subsequent prizes tested in code. Live arena fight and manual controls unverified. See ctg8 for the 65 tests.

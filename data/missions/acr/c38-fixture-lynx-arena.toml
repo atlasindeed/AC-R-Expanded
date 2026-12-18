@@ -1,0 +1,15 @@
+# G4 disposable fixture; non-canonical sanctioned bout. No legacy story effects.
+id = "C38"
+name = "Fixture Arena LYNX"
+requester = "Career fixture"
+map = 15
+layout = "none"
+reward = 0
+time = "3:00"
+start_at = [0, 0, -9000, 0]
+fence = 14300
+squad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+squad_paint = [18, 24, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
+squad = ["QUARTZ", "LYNX", 2, 1, 0, 0, -6000, 2048, "DUELIST"]
+win = "destroy all"
+pages = ["Non-canonical Game IV sanctioned bout.\nDefeat LYNX. The pilot survives."]

@@ -1,0 +1,3 @@
+AC:R Expanded portable mode.
+Saves and settings are kept in expanded-saves next to the executable.
+No upstream saves are copied automatically. Remove this marker to use the isolated per-user folder.

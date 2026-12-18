@@ -1,0 +1,5 @@
+# M25 • Enemy Fortress reinforcement drones
+
+ACG1PLUS enemy-units §8b, checked against US 025 at 800A1F70, 800A1FFC, 800A2338, 800A23F0, 800A288C. Uses the short B command family, 1900 speed and 950 brake. Accumulates only in body sight, turns to face the target during ten countdown steps, then sends two row 9 seekers using the first attack and impact. Uses estimated muzzle spacing. Collision, goal selection and turns follow the native short MT approximation. The first iteration left drones at fixed height, pinning them on slopes. Now reacquires nearby ground within the existing step threshold. Steep drops and the original off-area cleanup remain unverified.
+
+65 tests passed on Linux. Test corrected to wait for actual scripted deployment. Direct M12 XR, M20 environment, evasive, MOA-05 34500 ms capture with outer timeout. Observed record 15 travel from -640,-2304,23056 to 763,470,-1448, with reinforcements converging on the pilot. Last sample 162 AP and selected weapon empty. No Stalker or win observed. Baseline Marine Lab pilot fell off the deck with two MTs left.

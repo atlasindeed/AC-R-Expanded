@@ -1,0 +1,34 @@
+# G4-S1C — Declarative rules, persistent consequences and post-ending work
+
+Parent: G4-S1B (`b6010b59`). This checkpoint advances S1/S2/S3/S5 concurrently; it does not close those gates. The architecture directive v0.2 governs: modern reusable systems, asset preservation, optional legacy adapters. No changes to combat behavior, original campaign flow, original equipment catalogue or original save paths. MoA and Evolution remain recoverable separate branches.
+
+## Implementation
+
+- The immutable campaign pack accepts typed `rule`, `when`, `effect` and `gate` records. Rule conditions use conjunction; rules can fire once per career. Descending priority then ascending stable rule ID selects the next eligible rule. After each rule the coordinator regenerates eligible new offers and reevaluates conditions. Each pass consumes one previously unfired rule, so the cascade is bounded by the rule count. The ordinary calendar/expiration/NPC resolver runs before rules at each elapsed tick. New careers and completed garage actions also resolve rules. Garage actions now have unique causal action IDs but do not advance time. Accept/launch/recovery do not run story consequences during a pending deployment.
+- Effects are whitelisted: monotonic flags, phase, once-only ending, trust and political deltas (independent, bounded), region controller, and notice IDs. A template may have a monotonic flag prerequisite. Rule receipts, phase/ending, flags and notices are persisted through the existing typed journal; there is no second authoritative state. The UI and inspector read projections. Notices are event IDs, not yet a full authored communications/news system.
+- The original v1 fixture remains unchanged and is tested. New native entry uses `fixture-rules.g4` content version 2 with a distinct `game4-fixture-v2.g4save` path, preserving v1 profile files. No automatic migration or profile browser is implemented. The wire encoding remains schema 1 (append-only event enum extension); content version guards against incompatible definitions. Old builds reject v2 content; do not downgrade a v2 profile.
+- Existing native mission/settlement adapter remains in use because it is useful, not because Game IV requires parity. Rule engine is independent of native combat tick and SDL. Stable contract and causal action IDs remain the integration interface. Additional roster, agreements, manufacturer, objective tags and market registry conditions/effects can extend this same typed language.
+
+## Authoring example
+
+```
+rule fixture.civil_route 90
+when fixture.civil_route contract_is fixture.defend 4
+when fixture.civil_route trust_ge fixture.civil 5
+when fixture.civil_route controller_is fixture.industrial fixture.civil
+effect fixture.civil_route political_delta fixture.civil 15
+effect fixture.civil_route flag fixture.civil_record -
+effect fixture.civil_route notice fixture.civil_operation_news -
+```
+
+Each `when`/`effect` row is `record rule-id operation subject value`. Use `-` for an unused operand or an unset phase/ending. Conditions: `tick_ge`, `wins_ge`, `credits_ge` use `-` and a nonnegative integer; `trust_ge`, `political_ge` use organization ID and signed score; `controller_is` uses region and organization IDs; `contract_is` uses template ID and the `g4_contract_status` value (1 offered, 2 accepted, 3 in progress, 4 succeeded, 5 failed, 6 aborted, 7 expired, 8 resolved elsewhere, 9 withdrawn); `flag_set`, `phase_is`, `ending_is` use ID and `-`; `event_seen` uses subject ID or `-` wildcard and `g4_event_type` integer. See header for enum values. Rules evaluate committed history, not a combat-frame event stream. Effects: `flag`, `phase`, `ending`, `notice` use ID and `-`; `trust_delta`, `political_delta` use organization and signed delta; `control` uses region and organization. Ending effects require an `ending_is - -` condition, and at most one ending effect per rule. `gate template-id flag-id` delays initial offer generation until that flag is set. Content validator rejects unresolved references, rule/term capacity, duplicate rule IDs, missing flag definitions, and missing ending guard. It does not yet prove arbitrary story reachability or reject all unreachable/cyclic dependencies. Once-only rules bound cycles at runtime. Current phase/flag/ending IDs are declared by corresponding effects.
+
+## Validation
+
+Linux GCC, Release, SDL 3.2.30 and Mesa offscreen GLES. `cmake --build` and configured CTest 70/70 passed. `test_gen1_career` is run against both v1 and v2; shared test save resource serialized. Six v2 contract asset preflights passed with imported MoA D1 and PP. Native synthetic battle tests reuse real native mission runner/projectiles/settlement, not injected outcomes: civil defense victory, commercial seizure victory, independent patrol victory, postgame patrol victory, timeout and deliberate abort. Branch tests validate persistent phase/ending, distinct control and political standing, native expense ledger, private follow-up, new post-ending offer, save roundtrip, failed commit rollback and identical result replay. A garage transaction emits an authored flag and notice once without spending campaign time. See `validation/game4-s1c/`.
+
+Actual graphical runtime: fresh v2 career, two ordinary wait confirmations, competing operation resolves via seeded NPC logic, independent ending and postwork offer persist; native world screen screenshot. Reload same profile, select postwork, launch actual imported C10 (map 54, 10 imported units), then deliberately abort through standard pause controls. Save advances tick 2 to 3, independent trust 0 to -1, records abort, retains ending and territorial control. No claim of imported combat victory/failure, no simulated or forced victory. The prior S1B startup limitation remains (shared legacy first-start housekeeping may create original files). Windows, hardware controller, arbitrary objective tags, final UX are unverified. The temporary profile and all story content are non-canonical.
+
+## Remaining
+
+Current rule cap 64, conditions/effects cap 8 each; journal cap 2048; contract instance cap 256 and templates cap 64. Long-lived endgame requires recurrence/cooldowns, durable compacted history and explicit state projections/migration before production; this checkpoint only proves one post-ending assignment. Add richer predicate composition, repeat/cooldown policies, named status/event tokens, stronger dependency/reachability checks, authored news and choice messages, proper profile selection/migration, stable Raven/actor tags, official Arena, agreements/consorts and manufacturer registry. Continue imported native success/failure acceptance and generalized runtime/objective architecture. Do not confuse the provisional ending routes with final story decisions. No disc assets are distributed.

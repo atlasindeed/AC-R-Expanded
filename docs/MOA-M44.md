@@ -1,0 +1,3 @@
+# M44 — objective-volume approaches
+
+M43 baseline. Replanning tries the authored center first, then supported contacts inside the unchanged objective tolerance. Four bounded cardinal samples supplement discovered terrain contacts for wide volumes. All candidate queries share 128 flight probes. The original objective remains in the route and is evaluated normally; no interaction is synthesized. Regression covers an unsupported center beyond a floor edge with a reachable approach inside its volume. The existing unsupported narrow objective remains rejected. Search is sequential, not globally optimal; a difficult first candidate can exhaust the budget. Native graphical and original-disc validation remain outstanding.

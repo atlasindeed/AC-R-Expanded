@@ -1,0 +1,327 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 7,
+ "name": "Retrieve Secret Files",
+ "detail": "outline",
+ "data": "moa-m07.json",
+ "module": {
+  "every_tick": "0x800A48A8"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 3,
+   "kind": "vehicle",
+   "role": "target",
+   "note": "placement 5: the Armored Car, drives route points 6>7>8>5>14>15>18>17>16>19>11>12>13"
+  },
+  {
+   "type": 5,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 4, optional",
+   "name": "Lucky Hopper",
+   "brain": "0x800ABC08",
+   "ac": {
+    "record_offset": "0xAE38",
+    "model": 205,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "glider",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "enemy-ac.md"
+   }
+  },
+  {
+   "type": 4,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placements 6-8, 11, 13 (AP 3,500-4,000)",
+   "brain": "0x800AB6C4",
+   "ac": {
+    "record_offset": "0xA8F4",
+    "model": 165,
+    "team": 2,
+    "team_word": "0x2",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "enemy-ac.md",
+    "layer": "five guard units with MT bodies. The mission's own think 0x800A2B20 and per-tick 0x800A2FC4 swap between two records every 10 ticks (20% to the move record 0x800AB6C4, 70% back to the hold record 0x800AB180); while holding it stands, turns to the player 64 a tick and uses weapon 1"
+   }
+  },
+  {
+   "type": 2,
+   "kind": "emitter-3",
+   "was": "other",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 9, 10. Three timed family F row 1 launches per cycle."
+  },
+  {
+   "type": 1,
+   "kind": "prop",
+   "role": "cutscene",
+   "note": "placement 12 (flag 0x40), appears near the route end (a plane? guess)"
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "points": [
+    5,
+    6,
+    7,
+    8,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+   ],
+   "role": "route"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "car",
+   "text": "Destroy the Armored Car",
+   "done_when": {
+    "deployed_destroyed": [
+     5
+    ]
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "escape",
+   "fail_when": {
+    "hook_event": 0
+   },
+   "note": "the car reached the end of its route"
+  }
+ ],
+ "events": [
+  {
+   "id": "car_parked",
+   "when": {
+    "ticks_after_control": 0
+   },
+   "do": [
+    {
+     "note": "the car waits until the player stands in map section 39"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "chase",
+   "when": {
+    "all": [
+     {
+      "ticks_after_control": 0
+     },
+     {
+      "player_in_section": [
+       39
+      ]
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 38
+    },
+    {
+     "start_route": [
+      5
+     ]
+    },
+    {
+     "spawn": [
+      12
+     ]
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "line_clock",
+   "when": {
+    "all": [
+     {
+      "ticks_after": {
+       "event": "chase",
+       "ticks": 9
+      }
+     },
+     {
+      "radio_idle": true
+     }
+    ]
+   },
+   "do": [
+    {
+     "note": "line clock 0x800AC164 = 260, stage -1"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A4A50-0x800A4A7C: the stage gains 1 a pass to 10, then waits for an idle radio (0x80058480)"
+  },
+  {
+   "id": "line39",
+   "when": {
+    "ticks_after": {
+     "event": "line_clock",
+     "ticks": 20
+    }
+   },
+   "do": [
+    {
+     "message": 39
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A4A88-0x800A4AB0: the clock loses 1 a pass; at 240. Lana names Lucky Hopper"
+  },
+  {
+   "id": "line40",
+   "when": {
+    "ticks_after": {
+     "event": "line_clock",
+     "ticks": 140
+    }
+   },
+   "do": [
+    {
+     "message": 40
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A4ABC-0x800A4AD8: at 120; clock -2"
+  },
+  {
+   "id": "hopper_down",
+   "when": {
+    "deployed_destroyed": [
+     4
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 27
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "escape",
+   "when": {
+    "hook_event": 0
+   },
+   "do": [
+    {
+     "note": "car stopped"
+    },
+    {
+     "cutscene": 0,
+     "code": "0x900"
+    },
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "deployed_destroyed": [
+     5
+    ]
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 0
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 404,
+   "takes": [
+    12
+   ]
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 27,
+   "name": "Lucky Hopper"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Flyover film and smoke at points 22/23 remain incomplete. Route velocity is normalized with native fixed-point rounding."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ },
+ "routes": [
+  {
+   "record": 5,
+   "first": 6,
+   "type": 2,
+   "speed": 24,
+   "automatic": false,
+   "remove_on_escape": false
+  }
+ ],
+ "scripted_records": [
+  12
+ ]
+}

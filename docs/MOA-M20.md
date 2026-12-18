@@ -1,0 +1,13 @@
+# M20 • Factory to enhanced Seraph
+
+Cloned M19 f8c99d4, verified Git objects. Debug Linux SDL 3.2.30 (-Og, SDL_UNIX_CONSOLE_BUILD=ON, X11/Wayland off, offscreen software GL and dummy audio). Baseline and modified native suites passed 65/65. US Disc 1 SHA1 96f5fcc9513ca47b19fd44bd72ee51c65a55cd43 matches ACG1PLUS reference/moa-build/disc_probe_moa_us.json. Imported SLUS_010.30 compared byte-for-byte to AC1Recomp games/master-of-arena/disc. Original executable was not run. Import produced 20 missions and 41 stages.
+
+Rechecked FDAT 090 at 800A2960 (lift state, 64 and bit 400), 207 at 8007F4F0 (pad clear), 050 at 800A3EA0 (both pad words cleared) with tools/research/recomp/mips_dis.py using loads 800A0DD0, 80050DD8 and 800A0DD0. Board Spaceship extraction and Enter Factory descent now neutralize player-side inputs while units and world clocks advance. Retained start, cutscene, meteor and finale holds. Other bit readers unverified. Updated synthetic tests including a stale second assertion. QA route now belongs to the first mission ID, including retries. It previously restarted in the finale, walking past Seraph without firing and losing the sortie.
+
+## Native evidence
+
+Follow M8 environment with a copy of validation/moa-m12/factory-xr-initial.acrsave (legal seeded equipment, chapter 21 and earlier completions seeded), ACR_MISSION=MOA-18, ACR_MISSION_PILOT_ROUTE pointing to validation/moa-m20/factory-route.txt and 32000 ms capture. Direct launch. Original M19 route reached 4/13 before stalling. Imported collision area 20 has a small ledge at game x -1250..-625 and z -3750..-2500. Moving under its edge before climbing and avoiding repeated use on lift 58 clears the crossing without physics changes.
+
+Both hall ACs defeated, optional AC alive. Radio 114, through the exit, 15/16 waypoints, factory DONE at 9657 AP. A real defect remains here. Section 96 activates by proximity at x -597 with the player still on section 94. The last waypoint is inside the platform. Ending triggered without actually riding it. Door 68 allowed backtracking during combat. Investigate those separately.
+
+Automatic transition, enhanced Seraph defeated, last sample 1493 AP and 23 rounds. Both DONE, one booked MOA-18 success, chapter 21 to 22. Capture exited 0 before finished/cleared flags. No claim of fresh campaign, completed epilogue, Windows, hardware input or speaker validation. Separate baseline M8 heavy direct sorties failed on MOA-04 (line 157, out of area) and MOA-01 (fell into sea). Neither demonstrates an impossible mission. Logs and resulting factory save in validation/moa-m20. Mission 10 change tested synthetically only.

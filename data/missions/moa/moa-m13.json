@@ -1,0 +1,248 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 13,
+ "name": "Assault Transports",
+ "detail": "outline",
+ "data": "moa-m13.json",
+ "module": {
+  "every_tick": "0x800A4FA0"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 2,
+   "kind": "vehicle",
+   "role": "target",
+   "note": "placements 4-6, trucks: route point 4 > 5 from spawn (flag 0x80)"
+  },
+  {
+   "type": 3,
+   "kind": "mt-7000",
+   "rules": "enemy-units.md §8c",
+   "role": "enemy",
+   "note": "placements 7-10"
+  },
+  {
+   "type": 1,
+   "kind": "flyer-gun-missile",
+   "was": "walker-2gun",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "placements 11-14, reinforcements (flag 0x40)"
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "cutscene",
+   "note": "Opening carrier. Counted until off-map departure."
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "points": [
+    4,
+    5
+   ],
+   "role": "route"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "all",
+   "text": "Destroy the trucks and MTs",
+   "done_when": {
+    "all": [
+     {
+      "deployed_destroyed": [
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14
+      ]
+     },
+     {
+      "all_destroyed": true
+     }
+    ]
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "escape",
+   "fail_when": {
+    "hook_event": 0
+   },
+   "note": "a truck reached point 5"
+  }
+ ],
+ "events": [
+  {
+   "id": "reinforce",
+   "when": {
+    "all": [
+     {
+      "left_below": 8
+     },
+     {
+      "not": {
+       "all_destroyed": true
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 93
+    },
+    {
+     "spawn": [
+      11,
+      12,
+      13,
+      14
+     ]
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "escape",
+   "when": {
+    "hook_event": 0
+   },
+   "do": [
+    {
+     "message": 158,
+     "box": 200
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "flag 0x800AABFC; the truck is removed"
+  },
+  {
+   "id": "all_down",
+   "when": {
+    "all": [
+     {
+      "deployed_destroyed": [
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14
+      ]
+     },
+     {
+      "all_destroyed": true
+     }
+    ]
+   },
+   "do": [
+    {
+     "set_flag": "cleared"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ticks_after": {
+     "event": "all_down",
+     "ticks": 29
+    }
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "ACG1PLUS mission research, US FDAT 065"
+  }
+ ],
+ "cutscenes": [],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Carrier camera and destruction animation unverified. Remaining-record thresholds include waiting units and the departing carrier."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ },
+ "routes": [
+  {
+   "record": 4,
+   "first": 4,
+   "type": 3,
+   "speed": 16,
+   "automatic": true,
+   "remove_on_escape": true
+  },
+  {
+   "record": 5,
+   "first": 4,
+   "type": 3,
+   "speed": 16,
+   "automatic": true,
+   "remove_on_escape": true
+  },
+  {
+   "record": 6,
+   "first": 4,
+   "type": 3,
+   "speed": 16,
+   "automatic": true,
+   "remove_on_escape": true
+  }
+ ],
+ "scripted_records": [
+  11,
+  12,
+  13,
+  14,
+  15
+ ]
+}

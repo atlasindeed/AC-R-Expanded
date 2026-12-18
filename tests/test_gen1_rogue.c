@@ -1,0 +1,247 @@
+/* Rogue Arena run rules. Made-up parts, prices and opponents only (no game
+ * data in the repo); the fitting flags are the Master of Arena index rules. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "acr_gen1_rogue.h"
+
+static int failures;
+#define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
+
+#include "gen1_rogue_fixture.h"
+
+static void test_lineup(void) {
+    const acr_gen1_rogue_world w = world();
+    for (uint64_t seed = 1; seed < 200; ++seed) {
+        acr_gen1_rogue_pick l[ACR_GEN1_ROGUE_SLOTS];
+        EXPECT(acr_gen1_rogue_lineup(&w, seed, l) == ACR_GEN1_ROGUE_SLOTS);
+        EXPECT(l[0].kind == ACR_GEN1_ROGUE_PLAYER);
+        for (int i = 1; i < ACR_GEN1_ROGUE_SLOTS; ++i) {
+            const acr_gen1_rogue_foe *f = acr_gen1_rogue_find(&w, l[i].arena, l[i].rank);
+            EXPECT(f != NULL);
+            if (!f) continue;
+            EXPECT(!(f->arena == 0 && f->rank == 1));               /* Nine-Ball sits out */
+            const int rank = ACR_GEN1_ROGUE_SLOTS - i;
+            if (rank > 10) EXPECT(!f->karasawa);
+            if (rank > 8) EXPECT(f->ai.rebel == 0);
+            for (int j = 1; j < i; ++j) EXPECT(!(l[j].arena == l[i].arena && l[j].rank == l[i].rank));
+        }
+    }
+    /* One seed, one ladder. */
+    acr_gen1_rogue_pick a[ACR_GEN1_ROGUE_SLOTS], b[ACR_GEN1_ROGUE_SLOTS];
+    acr_gen1_rogue_lineup(&w, 42, a);
+    acr_gen1_rogue_lineup(&w, 42, b);
+    EXPECT(!memcmp(a, b, sizeof a));
+}
+
+static void test_start_ac(void) {
+    const acr_gen1_rogue_world w = world();
+    for (uint64_t seed = 1; seed < 100; ++seed) {
+        acr_gen1_rogue r;
+        EXPECT(acr_gen1_rogue_new(&r, &w, seed, "RAVEN", "TEST"));
+        EXPECT(r.hangar.credits == 0 && r.wins == 0);
+        EXPECT(acr_gen1_rogue_check(&r, &g_cat) == 0);
+        const uint8_t arms = r.hangar.fitted[ACR_GEN1_SLOT_ARMS], hand = r.hangar.fitted[ACR_GEN1_SLOT_HAND];
+        EXPECT(arms >= 12 || (hand != ACR_GEN1_NO_PART && g_info.attack[ACR_GEN1_CAT_HAND][hand] > 0));
+        EXPECT(!strcmp(r.hangar.pilot_name, "RAVEN"));
+    }
+}
+
+static void test_prizes(void) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &w, 1234, "RAVEN", ""));
+    EXPECT(!acr_gen1_rogue_prize_due(&r));
+    acr_gen1_rogue_won(&r);
+    EXPECT(r.wins == 1 && r.hangar.credits == 1 && acr_gen1_rogue_prize_due(&r));
+    acr_gen1_rogue_offer o[3], o2[3];
+    const int n = acr_gen1_rogue_offers(&r, &w, o);
+    EXPECT(n >= 1 && n <= 3);
+    EXPECT(acr_gen1_rogue_offers(&r, &w, o2) == n && !memcmp(o, o2, sizeof o[0] * (size_t)n));   /* reopens the same */
+    for (int i = 0; i < n; ++i) {
+        if (o[i].kind != ACR_GEN1_OFFER_PART) continue;
+        EXPECT(!r.hangar.owned[o[i].cat][o[i].index]);
+        EXPECT(!(o[i].cat == ACR_GEN1_CAT_BACK && (g_info.flags[ACR_GEN1_CAT_BACK][o[i].index] &
+                                                   (ACR_GEN1_ROGUE_RADAR | ACR_GEN1_ROGUE_STEALTH))));
+        EXPECT(o[i].band == (o[i].cost <= 2 ? 0 : o[i].cost <= 4 ? 1 : 2));
+    }
+    /* RE-ROLL: 1 P, once per screen, different offers. */
+    EXPECT(acr_gen1_rogue_reroll(&r));
+    EXPECT(r.hangar.credits == 0 && !acr_gen1_rogue_can_reroll(&r));
+    const int n2 = acr_gen1_rogue_offers(&r, &w, o2);
+    EXPECT(n2 >= 1);
+    /* PASS: +1 P, the screen is done. */
+    acr_gen1_rogue_pass(&r);
+    EXPECT(r.hangar.credits == 1 && !acr_gen1_rogue_prize_due(&r));
+    /* Earn enough for a cheap part, take it into the AC. */
+    for (int k = 0; k < 6; ++k) { acr_gen1_rogue_won(&r); acr_gen1_rogue_pass(&r); }
+    acr_gen1_rogue_won(&r);
+    const int m = acr_gen1_rogue_offers(&r, &w, o);
+    int took = 0;
+    for (int i = 0; i < m && !took; ++i) {
+        if (o[i].kind != ACR_GEN1_OFFER_PART || (int32_t)o[i].cost > r.hangar.credits) continue;
+        const int32_t before = r.hangar.credits;
+        EXPECT(acr_gen1_rogue_take(&r, &w, &o[i], 0));
+        EXPECT(r.hangar.credits == before - o[i].cost);
+        EXPECT(r.hangar.fitted[o[i].put_slot[0]] == o[i].index);
+        EXPECT(r.hangar.owned[o[i].cat][o[i].index] >= 1);
+        EXPECT(acr_gen1_rogue_check(&r, &g_cat) == 0);
+        took = 1;
+    }
+    EXPECT(took);
+    /* Save for later, then SWAP PARTS. */
+    acr_gen1_rogue_won(&r);
+    const int m2 = acr_gen1_rogue_offers(&r, &w, o);
+    for (int i = 0; i < m2; ++i) {
+        if (o[i].kind != ACR_GEN1_OFFER_PART || (int32_t)o[i].cost > r.hangar.credits) continue;
+        EXPECT(acr_gen1_rogue_take(&r, &w, &o[i], -1));
+        EXPECT(r.saved_n == 1 && r.saved[0][0] == o[i].cat && r.saved[0][1] == o[i].index);
+        acr_gen1_rogue_offer s;
+        if (acr_gen1_rogue_saved_fit(&r, &w, 0, &s)) {
+            EXPECT(acr_gen1_rogue_swap(&r, &w, 0, 0));
+            EXPECT(r.saved_n == 0 && r.hangar.fitted[s.put_slot[0]] == o[i].index);
+        }
+        break;
+    }
+}
+
+static void test_retry_ghost(void) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &w, 99, "RAVEN", "FIRST"));
+    const acr_gen1_rogue_pick ladder[ACR_GEN1_ROGUE_SLOTS];
+    memcpy((void *)ladder, r.slot, sizeof r.slot);
+    uint8_t lost_build[ACR_GEN1_SLOT_COUNT];
+    for (int k = 0; k < 5; ++k) { acr_gen1_rogue_won(&r); acr_gen1_rogue_pass(&r); }
+    memcpy(lost_build, r.hangar.fitted, sizeof lost_build);
+    acr_gen1_rogue_lost(&r);
+    EXPECT(r.over);
+    EXPECT(acr_gen1_rogue_retry(&r, &w));
+    EXPECT(!r.over && r.wins == 0 && r.attempt == 1 && r.hangar.credits == 0 && r.best == 5);
+    EXPECT(r.ghosts == 1);
+    /* The ghost holds rank 15 (slot 5); the old rank 19 left; ranks below moved down. */
+    EXPECT(r.slot[5].kind == ACR_GEN1_ROGUE_GHOST);
+    for (int i = 1; i < 5; ++i) EXPECT(!memcmp(&r.slot[i], &ladder[i + 1], sizeof r.slot[i]));
+    for (int i = 6; i < ACR_GEN1_ROGUE_SLOTS; ++i) EXPECT(!memcmp(&r.slot[i], &ladder[i], sizeof r.slot[i]));
+    acr_gen1_rogue_foe g;
+    EXPECT(acr_gen1_rogue_rung(&r, &w, &r.slot[5], &g));
+    EXPECT(!memcmp(g.parts, lost_build, sizeof lost_build) && !strcmp(g.ac, "FIRST"));
+    /* The run file keeps it all. */
+    static char text[16384];
+    const size_t len = acr_gen1_rogue_write(&r, text, sizeof text);
+    EXPECT(len > 0 && len < sizeof text);
+    acr_gen1_rogue back;
+    memset(&back, 0, sizeof back);
+    back.hangar = r.hangar;
+    EXPECT(acr_gen1_rogue_read(&back, text));
+    EXPECT(back.seed == r.seed && back.attempt == r.attempt && back.best == r.best && back.ghosts == r.ghosts);
+    EXPECT(!memcmp(back.slot, r.slot, sizeof r.slot));
+    EXPECT(!memcmp(&back.ghost[r.slot[5].rank], &r.ghost[r.slot[5].rank], sizeof r.ghost[0]));
+}
+
+static void test_clear(void) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &w, 5, "RAVEN", ""));
+    for (int k = 0; k < ACR_GEN1_ROGUE_SLOTS - 1; ++k) {
+        EXPECT(acr_gen1_rogue_next_pick(&r) != NULL);
+        acr_gen1_rogue_won(&r);
+        if (acr_gen1_rogue_prize_due(&r)) acr_gen1_rogue_pass(&r);
+    }
+    EXPECT(r.cleared && r.wins == ACR_GEN1_ROGUE_SLOTS - 1 && !acr_gen1_rogue_next_pick(&r));
+    EXPECT(acr_gen1_rogue_belt(r.wins) == 10 && acr_gen1_rogue_belt(0) == 0);
+}
+
+static void test_misc(void) {
+    EXPECT(acr_gen1_rogue_price(10800) == 1 && acr_gen1_rogue_price(500000) == 7 && acr_gen1_rogue_price(48000) == 4);
+    EXPECT(acr_gen1_rogue_seed_from_text("00000000000000FF") == 255);
+    EXPECT(acr_gen1_rogue_seed_from_text("RAVEN") == acr_gen1_rogue_seed_from_text("RAVEN"));
+}
+
+/* 2026-12-02: pick 1 of 3, the preparation shop, storage, selling. */
+static void test_prep(void) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &w, 4321, "RAVEN", "TEST"));
+    EXPECT(r.start_pending);
+    uint8_t ch[3][ACR_GEN1_SLOT_COUNT];
+    acr_gen1_rogue_start_choices(&w, r.start_seed, ch);
+    EXPECT(!memcmp(ch[0], r.hangar.fitted, sizeof ch[0]));            /* choice 0 = what it starts with */
+    EXPECT(memcmp(ch[0], ch[1], sizeof ch[0]) && memcmp(ch[1], ch[2], sizeof ch[0]));
+    EXPECT(acr_gen1_rogue_pick_start(&r, &w, 2));
+    EXPECT(!r.start_pending && !memcmp(ch[2], r.hangar.fitted, sizeof ch[2]));
+    EXPECT(acr_gen1_rogue_check(&r, &g_cat) == 0 && !strcmp(r.hangar.pilot_name, "RAVEN"));
+    EXPECT(!acr_gen1_rogue_pick_start(&r, &w, 1));                     /* once */
+    /* Wins stock the shop; buying puts parts in storage, not on the AC. */
+    for (int k = 0; k < 6; ++k) acr_gen1_rogue_won(&r);
+    acr_gen1_rogue_restock(&r, &w);
+    EXPECT(r.stocked == 6 && r.shop_n > 3 && r.shop_n <= ACR_GEN1_ROGUE_SHOP_MAX);
+    for (int i = 1; i < r.shop_n; ++i) EXPECT(r.shop[i - 1].cost <= r.shop[i].cost);   /* price order */
+    uint8_t before[ACR_GEN1_SLOT_COUNT];
+    memcpy(before, r.hangar.fitted, sizeof before);
+    int bought = -1;
+    for (int i = 0; i < r.shop_n && bought < 0; ++i)
+        if (r.shop[i].kind == ACR_GEN1_OFFER_PART && r.shop[i].cost <= r.hangar.credits) bought = i;
+    EXPECT(bought >= 0);
+    if (bought >= 0) {
+        const acr_gen1_rogue_ware s = r.shop[bought];
+        const int32_t p = r.hangar.credits;
+        const int n = r.shop_n;
+        EXPECT(acr_gen1_rogue_buy(&r, &w, bought));
+        EXPECT(r.hangar.credits == p - s.cost && r.shop_n == n - 1);
+        EXPECT(!memcmp(before, r.hangar.fitted, sizeof before));
+        uint8_t sp[64][2];
+        const int ns = acr_gen1_rogue_spares(&r, sp, 64);
+        int found = 0;
+        for (int i = 0; i < ns; ++i) found |= sp[i][0] == s.cat && sp[i][1] == s.index;
+        EXPECT(found);
+        /* Equip it from storage: what comes off stays in storage. */
+        acr_gen1_rogue_offer o;
+        if (acr_gen1_rogue_spare_fit(&r, &w, s.cat, s.index, &o)) {
+            EXPECT(acr_gen1_rogue_spare_equip(&r, &w, s.cat, s.index, 0));
+            int s2 = 0;
+            for (int q = 0; q < ACR_GEN1_SLOT_COUNT; ++q) if (o.put_lost[0] & (1u << q)) s2 += before[q] != ACR_GEN1_NO_PART;
+            EXPECT(acr_gen1_rogue_spares(&r, sp, 64) == ns - 1 + s2);
+        }
+        /* Sell whatever is spare. */
+        const int ns2 = acr_gen1_rogue_spares(&r, sp, 64);
+        if (ns2) {
+            const int32_t c0 = r.hangar.credits;
+            EXPECT(acr_gen1_rogue_sell(&r, &w, sp[0][0], sp[0][1]));
+            EXPECT(r.hangar.credits == c0 + (int32_t)acr_gen1_rogue_sell_price(&w, sp[0][0], sp[0][1]));
+            EXPECT(acr_gen1_rogue_spares(&r, sp, 64) == ns2 - 1);
+        }
+        EXPECT(!acr_gen1_rogue_sell(&r, &w, ACR_GEN1_CAT_CORE, r.hangar.fitted[ACR_GEN1_SLOT_CORE]) ||
+               acr_gen1_spare_copies(&r.hangar, ACR_GEN1_CAT_CORE, r.hangar.fitted[ACR_GEN1_SLOT_CORE]) == 0);
+    }
+    /* Re-roll once per win; READY ends the preparation. */
+    EXPECT(acr_gen1_rogue_prize_due(&r));
+    if (r.hangar.credits >= 1) { EXPECT(acr_gen1_rogue_shop_reroll(&r, &w)); EXPECT(!acr_gen1_rogue_shop_can_reroll(&r)); }
+    acr_gen1_rogue_prep_done(&r);
+    EXPECT(!acr_gen1_rogue_prize_due(&r));
+    /* The shop and start state survive the file. */
+    static char text[16384];
+    acr_gen1_rogue_write(&r, text, sizeof text);
+    acr_gen1_rogue back;
+    memset(&back, 0, sizeof back);
+    back.hangar = r.hangar;
+    EXPECT(acr_gen1_rogue_read(&back, text));
+    EXPECT(back.shop_n == r.shop_n && back.stocked == r.stocked && back.start_seed == r.start_seed && !back.start_pending);
+    EXPECT(!memcmp(back.shop, r.shop, sizeof r.shop[0] * r.shop_n));
+}
+
+int main(void) {
+    make_catalog();
+    make_roster();
+    test_lineup();
+    test_start_ac();
+    test_prizes();
+    test_retry_ghost();
+    test_clear();
+    test_misc();
+    test_prep();
+    if (failures) { printf("%d failure(s)\n", failures); return 1; }
+    printf("rogue arena: all passed\n");
+    return 0;
+}

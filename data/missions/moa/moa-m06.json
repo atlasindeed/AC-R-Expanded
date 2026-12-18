@@ -1,0 +1,357 @@
+{
+  "format": "acg1-mission-spec/1",
+  "game": "moa",
+  "slot": 6,
+  "name": "Assist Marine Lab",
+  "detail": "outline",
+  "data": "moa-m06.json",
+  "module": {
+    "every_tick": "0x800A641C"
+  },
+  "player": {
+    "start": {
+      "placement": 0,
+      "src": "guess"
+    }
+  },
+  "units": [
+    {
+      "type": 1,
+      "kind": "big-mt",
+      "rules": "enemy-units.md \u00a78c",
+      "role": "target",
+      "note": "placement 6 (AP 18,000, flag 0x40): rises from the sea"
+    },
+    {
+      "type": 2,
+      "kind": "mt-7000",
+      "rules": "enemy-units.md \u00a78c",
+      "role": "enemy",
+      "note": "placements 7-11"
+    },
+    {
+      "type": 3,
+      "kind": "enemy-ac",
+      "role": "ally",
+      "note": "placement 4 (flag 0x40), tank legs",
+      "name": "Barrel",
+      "brain": "0x800AD1E0",
+      "ac": {
+        "record_offset": "0xC410",
+        "model": 204,
+        "team": 1,
+        "team_word": "0x101",
+        "state": "glider",
+        "waypoint_group": 1,
+        "fly_height_range": 0,
+        "fly_height_from": "target height",
+        "src": "enemy-ac.md",
+        "layer": "Barrel fights on the player's side (team 1). His only weapon has range 0 in the file, so as stored he never fires (not checked whether mission code changes it)"
+      }
+    },
+    {
+      "type": 4,
+      "kind": "prop",
+      "role": "prop",
+      "note": "placement 5: Fritz's unit"
+    }
+  ],
+  "gimmicks": [
+    {
+      "sections": [
+        132,
+        133
+      ],
+      "kind": "one-off",
+      "note": "the deck; doors 132/133 unlock when the MTs are down"
+    }
+  ],
+  "points": [],
+  "objectives": [
+    {
+      "id": "mts",
+      "text": "Destroy the five MTs",
+      "done_when": {
+        "deployed_destroyed": [
+          7,
+          8,
+          9,
+          10,
+          11
+        ]
+      }
+    },
+    {
+      "id": "big",
+      "text": "Destroy the big MT",
+      "done_when": {
+        "deployed_destroyed": [
+          6
+        ]
+      }
+    }
+  ],
+  "fail": [],
+  "events": [
+    {
+      "id": "mts_down",
+      "when": {
+        "deployed_destroyed": [
+          7,
+          8,
+          9,
+          10,
+          11
+        ]
+      },
+      "do": [
+        {
+          "section_command": {
+            "sections": [
+              132,
+              133
+            ],
+            "cmd": 1
+          }
+        }
+      ],
+      "once": true,
+      "src": "decoded mission hook + Phase 12 sequencing"
+    },
+    {
+      "id": "deck_open",
+      "when": {
+        "after_event": "mts_down",
+        "all": [
+          {
+            "door_fully_open": 132
+          },
+          {
+            "door_fully_open": 133
+          }
+        ]
+      },
+      "do": [
+        {
+          "remove_unit": [
+            5
+          ]
+        },
+        {
+          "spawn": [
+            4
+          ]
+        },
+        {
+          "marine_emerge": 6
+        },
+        {
+          "message": 37,
+          "box": 200
+        }
+      ],
+      "once": true,
+      "src": "decoded mission hook + Phase 12 sequencing"
+    },
+    {
+      "id": "barrel_down",
+      "when": {
+        "after_event": "deck_open",
+        "deployed_destroyed": [
+          4
+        ],
+        "not": {
+          "after_event": "barrel_departure"
+        }
+      },
+      "do": [
+        {
+          "raven_beaten": 18
+        },
+        {
+          "message": 123,
+          "box": 200
+        }
+      ],
+      "once": true,
+      "src": "decoded mission hook + Phase 12 sequencing"
+    },
+    {
+      "id": "big_down",
+      "when": {
+        "after_event": "deck_open",
+        "deployed_destroyed": [
+          6
+        ]
+      },
+      "do": [
+        {
+          "note": "branch on Barrel survival"
+        }
+      ],
+      "once": true,
+      "src": "decoded mission hook + Phase 12 sequencing"
+    },
+    {
+      "id": "win_barrel_down",
+      "when": {
+        "all": [
+          {
+            "after_event": "big_down"
+          },
+          {
+            "after_event": "barrel_down"
+          }
+        ],
+        "radio_idle": true
+      },
+      "do": [
+        {
+          "message": 153,
+          "box": 200
+        },
+        {
+          "end": "complete",
+          "code": "0x80"
+        }
+      ],
+      "once": true,
+      "src": "decoded mission hook + Phase 12 sequencing"
+    },
+    {
+      "id": "barrel_departure",
+      "when": {
+        "after_event": "big_down",
+        "not": {
+          "after_event": "barrel_down"
+        }
+      },
+      "do": [
+        {
+          "hold_controls": 60
+        },
+        {
+          "freeze": [
+            4
+          ]
+        }
+      ],
+      "once": true,
+      "src": "decoded mission hook + Phase 12 sequencing"
+    },
+    {
+      "id": "ending_fade",
+      "when": {
+        "ticks_after": {
+          "event": "barrel_departure",
+          "ticks": 29
+        }
+      },
+      "do": [
+        {
+          "fade": {
+            "ticks": 31,
+            "to": "black"
+          }
+        }
+      ],
+      "once": true,
+      "src": "ACG1PLUS full spec: black fade at 29, 60-tick survivor ending, no line 153"
+    },
+    {
+      "id": "win",
+      "when": {
+        "ticks_after": {
+          "event": "barrel_departure",
+          "ticks": 60
+        }
+      },
+      "do": [
+        {
+          "remove_unit": [
+            4
+          ]
+        },
+        {
+          "end": "complete",
+          "code": "0x80"
+        }
+      ],
+      "once": true,
+      "src": "decoded mission hook + Phase 12 sequencing"
+    }
+  ],
+  "cutscenes": [
+    {
+      "n": 0,
+      "ticks": 220,
+      "takes": [
+        0
+      ]
+    },
+    {
+      "n": 1,
+      "ticks": 600,
+      "takes": []
+    },
+    {
+      "n": 2,
+      "ticks": 200,
+      "takes": [
+        4
+      ]
+    },
+    {
+      "n": 3,
+      "ticks": 270,
+      "takes": [
+        0,
+        6
+      ]
+    },
+    {
+      "n": 4,
+      "ticks": 350,
+      "takes": []
+    }
+  ],
+  "effects": [],
+  "raven": [
+    {
+      "placement": 4,
+      "arena_rank": 18,
+      "name": "Barrel"
+    }
+  ],
+  "results": {
+    "extra_lines": null
+  },
+  "after": {
+    "next_mission": null
+  },
+  "unsure": [
+    "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+    "ACR has this mission in code already (map 6, acr_gen1_mission.c); cross-check its steps against this outline.",
+    "Phase 12: Barrel is allied (original team 1, range zero); retains placeholder movement. Reuses legacy 270-tick emergence track with original decoded points/animations; no camera cinematic. Door movement remains generic.",
+    "R5 uses ACG1PLUS corrected ending fade and radio behavior. Paired doors remain automatic provisional sequence; full original door interaction, water effects and cinema remain pending."
+  ],
+  "src": {
+    "objectives": "code",
+    "events": "code (missions.md)",
+    "units": "code (survey) + data",
+    "player": "guess"
+  },
+  "required_records": [
+    4,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "scripted_records": [
+    4,
+    6
+  ]
+}

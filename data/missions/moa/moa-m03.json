@@ -1,0 +1,565 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 3,
+ "name": "Destroy Cannon",
+ "detail": "outline",
+ "data": "moa-m03.json",
+ "module": {
+  "every_tick": "0x800A5508"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placements 6, 7 (AP 20,000; 7 flag 0x40)"
+  },
+  {
+   "type": 2,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 4 (AP 20,000, flag 0x40)"
+  },
+  {
+   "type": 3,
+   "kind": "flyer-gun-missile",
+   "was": "walker-2gun",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "placements 8-15 (AP 1,200)"
+  },
+  {
+   "type": 4,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 5",
+   "name": "Toll-Keeper",
+   "brain": "0x800AB2E4",
+   "ac": {
+    "record_offset": "0xA514",
+    "model": 209,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 3000,
+    "fly_height_from": "own floor",
+    "src": "enemy-ac.md"
+   }
+  }
+ ],
+ "gimmicks": [
+  {
+   "sections": [
+    143,
+    146,
+    147,
+    150
+   ],
+   "kind": "bomb_spot",
+   "note": "One-shot 0x8100 controller 0x800A39B4. Sections correspond to markers 8 through 11 in order."
+  }
+ ],
+ "points": [
+  {
+   "points": [
+    8,
+    9,
+    10,
+    11
+   ],
+   "role": "marker",
+   "note": "Watchers removed by the four section handlers."
+  }
+ ],
+ "objectives": [
+  {
+   "id": "bombs",
+   "text": "Set the four bombs",
+   "done_when": {
+    "flag": "bombs_4"
+   }
+  },
+  {
+   "id": "tollkeeper",
+   "text": "Destroy Toll-Keeper",
+   "done_when": {
+    "deployed_destroyed": [
+     5
+    ]
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "clock",
+   "fail_when": {
+    "timer_left_le": 10
+   },
+   "note": "the cannon fires: flash, cutscene 0x100, COM 158"
+  }
+ ],
+ "events": [
+  {
+   "id": "fade_in",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "do": [
+    {
+     "fade": {
+      "from": "black",
+      "ticks": 20
+     }
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "clock",
+   "when": {
+    "ticks_after_control": 0
+   },
+   "do": [
+    {
+     "start_timer": {
+      "ticks": 6600
+     }
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "line29",
+   "when": {
+    "ticks_after": {
+     "event": "clock",
+     "ticks": 30
+    }
+   },
+   "do": [
+    {
+     "message": 29,
+     "box": 0
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "cannon",
+   "when": {
+    "timer_left_le": 10
+   },
+   "do": [
+    {
+     "stop_timer": true
+    },
+    {
+     "fade": {
+      "to": "white",
+      "ticks": 1
+     }
+    },
+    {
+     "cutscene": 0,
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "recover",
+   "when": {
+    "ticks_after": {
+     "event": "cannon",
+     "ticks": 1
+    }
+   },
+   "do": [
+    {
+     "fade": {
+      "from": "black",
+      "ticks": 17
+     }
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "failed",
+   "when": {
+    "ticks_after": {
+     "event": "cannon",
+     "ticks": 18
+    }
+   },
+   "do": [
+    {
+     "message": 158,
+     "box": 200
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "bombs_4",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "all": [
+       {
+        "point_gone": 8
+       },
+       {
+        "point_gone": 9
+       },
+       {
+        "point_gone": 10
+       },
+       {
+        "point_gone": 11
+       }
+      ]
+     }
+    ]
+   },
+   "do": [
+    {
+     "set_flag": "bombs_4"
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "line30",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "ticks_after": {
+       "event": "bombs_4",
+       "ticks": 160
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 30,
+     "box": 0
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "arrival",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "ticks_after": {
+       "event": "bombs_4",
+       "ticks": 360
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "cutscene": 1
+    },
+    {
+     "message": 98,
+     "box": 0
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "line31",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "all": [
+       {
+        "ticks_after": {
+         "event": "arrival",
+         "ticks": 119
+        }
+       },
+       {
+        "not": {
+         "after_event": "down"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 31,
+     "box": 0
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "line32",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "all": [
+       {
+        "ticks_after": {
+         "event": "arrival",
+         "ticks": 239
+        }
+       },
+       {
+        "not": {
+         "after_event": "down"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 32,
+     "box": 0
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "down",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "all": [
+       {
+        "after_event": "arrival"
+       },
+       {
+        "deployed_destroyed": [
+         5
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 29
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "line33",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "ticks_after": {
+       "event": "down",
+       "ticks": 39
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "stop_timer": true
+    },
+    {
+     "message": 33,
+     "box": 0
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "fade_out",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "ticks_after": {
+       "event": "down",
+       "ticks": 159
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "fade": {
+      "ticks": 60,
+      "to": "black"
+     }
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  },
+  {
+   "id": "win",
+   "when": {
+    "all": [
+     {
+      "not": {
+       "after_event": "cannon"
+      }
+     },
+     {
+      "ticks_after": {
+       "event": "down",
+       "ticks": 219
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "spawn": [
+      7
+     ]
+    },
+    {
+     "freeze": [
+      7
+     ]
+    },
+    {
+     "cutscene": 2,
+     "code": "0x102"
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "US FDAT 015 0x800A5508; ACG1PLUS moa-m03"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 290,
+   "takes": []
+  },
+  {
+   "n": 1,
+   "ticks": 310,
+   "takes": [
+    4
+   ]
+  },
+  {
+   "n": 2,
+   "ticks": 300,
+   "takes": [
+    7
+   ]
+  }
+ ],
+ "effects": [
+  {
+   "kind": "extra_models",
+   "note": "map extra chunk models 72-74, drawn by the module (0x800A44D8 / 0x800A4694) in the cannon sequence"
+  }
+ ],
+ "raven": [
+  {
+   "placement": 5,
+   "arena_rank": 29,
+   "name": "Toll-Keeper"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Carrier velocity keys restored. Entrance film 1 assumed to advance the second carrier for 310 passes. Camera, pickup and crash sequences incomplete.",
+  "Section contact and Use reach approximate the original 0x8100 sender. Bomb appearance, flash and fade rendering remain approximations."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ },
+ "scripted_records": [
+  4,
+  5,
+  7
+ ]
+}

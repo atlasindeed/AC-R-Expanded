@@ -1,0 +1,3 @@
+# M46 — shared flight altitude alternatives
+
+M45 baseline. Both mixed route planning and live flight preparation now use a shared bounded, deduplicated altitude ladder. For the default 200 clearance, candidates are 200, 100, 400 and 800; previously the planner considered only 200 and 800. All candidates still require collision checks and ordinary-input rollout. This is an incremental extension, not a bent or multi-altitude corridor planner. The existing 128-probe budget remains unchanged and may be exhausted sooner. Headless build and all 61 CTest tests passed. Original-disc and graphical validation remain outstanding; four-bomb completion is not established.

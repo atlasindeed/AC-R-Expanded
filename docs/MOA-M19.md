@@ -1,0 +1,7 @@
+# MoA M19 — factory QA climb preparation
+
+Baseline M18 (`2835163`). M12's original-disc factory log records waypoint 3/13 reached, altitude -9386 at tick 484, and a subsequent descent to section 19, with no further waypoint progress. This is evidence of a QA route failure, not evidence of a defective original flight model.
+
+The local input-only route driver now waits for full charge before a grounded climb (when a fighter definition is available), waits out drained/landing states, and aligns on the ground toward the climb target or, for a vertical waypoint, its following corridor. It releases movement before attempting the standing jump, retains the existing periodic jump pulse and ordinary use-button semantics, and holds boost during crouch/air as appropriate. No player physics, collision, equipment, or objective scripts changed. No direct game-state writes were introduced. The route remains provisional; prealignment toward the following waypoint is a heuristic, not a geometry-aware pathfinder.
+
+Validation: rebuilt `test_qa_route` and ran all 61 configured headless CTest targets (61 passed). New cases cover low charge, drained, wrong heading, aligned takeoff, crouch, and landing. The existing M18 headless build was reused. Native SDL execution and original-disc traversal were not rerun; there is no new mission victory or evidence the new route clears the corridor. The next runtime test should use the same M12 legal GBG-XR save and high-attempt route, comparing waypoint progress and altitude/energy samples.

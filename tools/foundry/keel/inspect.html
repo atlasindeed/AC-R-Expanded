@@ -1,0 +1,151 @@
+<!doctype html><html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SILT / K-17 • Foundry</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#d8e1df;background:#111920;font:14px system-ui}main{display:grid;grid-template-columns:1fr 300px}
+section{height:100dvh;position:sticky;top:0;isolation:isolate;background:radial-gradient(ellipse at 52% 41%,#87918a4f,transparent 64%),linear-gradient(#090e12 0%,transparent 38%,#06080999 64%,#363934 64.3%,#0b1014 97%),repeating-linear-gradient(90deg,#15191c 0 4%,#3a3e3d 4.3% 4.5%,#202524 4.6% 14%,#111618 14.3% 15%)}
+section:before{content:"";position:absolute;inset:64% 0 0;background:repeating-linear-gradient(0deg,#0003 0 2px,transparent 2px 18%),linear-gradient(115deg,transparent 21%,#c7994638 21% 22%,transparent 22%);z-index:-2}
+#shadow{position:absolute;left:50%;transform:translate(-50%,-50%);background:radial-gradient(ellipse,#020304 12%,#030505ce 41%,transparent 70%);z-index:-1}
+canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header,footer{position:absolute;left:5%;pointer-events:none}header{top:5%}footer{bottom:4%;color:#b5c6cf}
+aside{padding:22px;background:#0c1219;border-left:1px solid #3a4851}
+h1{font:700 clamp(24px,4vw,46px) system-ui;letter-spacing:-.055em;margin:4px 0}b{color:#ff8151}small,footer,label,h2{font:12px monospace;text-transform:uppercase;letter-spacing:1px}h2{margin:20px 0 12px;color:#89d9c8}
+label{display:block;margin:16px 0 7px;color:#bbc8d0}select,button{background:#182632;border:1px solid #364955;color:#e1ebe9;border-radius:4px;font:13px system-ui;padding:8px;cursor:pointer}select,input{width:100%;accent-color:#81d9ca}button{margin:3px 1px}button:hover,select:hover{border-color:#80c5b9}
+button[aria-pressed=true]{background:#97e1d6;color:#16232a}hr{margin:20px 0;border:0;border-top:1px solid #283741}p{color:#a1b4bd;line-height:1.55;font-size:13px}details{overflow-wrap:anywhere}summary{font-size:13px}output{float:right;color:#8cd4c7}
+@media(max-width:780px){main{display:block}section{height:58dvh;z-index:2;background-color:#17242d}aside{padding:12px 20px}footer,small{font-size:10px}}
+</style>
+<main><section><div id="shadow"></div><canvas aria-label="Orbit the K-17 model"></canvas><header><small>Foundry / 02 &nbsp; • &nbsp; BAY 17 / S1M</small><h1><b>K–17</b> SILT</h1><small id="stats">Loading model</small></header><footer>Drag to orbit &nbsp; / &nbsp; Scroll to zoom</footer></section>
+<aside><h2>Camera</h2><div id="cams"></div><label for="zoom">Zoom</label><input type="range" id="zoom" min=".5" max="3.5" step=".01" value="1">
+<hr><h2>Assembly</h2><select id="part" aria-label="Visible parts"><option value="all">Complete machine</option><option value="base">Lower chassis</option><option value="upper">Upper assembly</option></select>
+<label for="split">Separate parts <output id="percent"></output></label><input type="range" id="split" min="0" max="100" value="0">
+<label for="yaw">Upper rotation <output id="angle"></output></label><input type="range" id="yaw" min="-36" max="36" value="0">
+<label for="look">Head rotation <output id="head"></output></label><input type="range" id="look" min="-48" max="48" value="0">
+<h2>Surface</h2><div id="modes"></div><hr><button id="reset">Reset</button> <button id="get">Save full GLB ↓</button>
+<p id="note">Original tracked study. The controls preview rigid pivots. Clearance and engine fit are under review.</p></aside></main>
+<script>
+const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl',{antialias:true});
+if(!gl){$('stats').textContent='WebGL unavailable • use the Blender file';throw Error('WebGL')}
+const bytes=Uint8Array.from(atob('@GLB@'),c=>c.charCodeAt(0)),len=new DataView(bytes.buffer).getUint32(12,true);
+const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+len))),offset=28+len;
+const program=gl.createProgram();
+function shader(k,src){
+ const sh=gl.createShader(k);gl.shaderSource(sh,src);gl.compileShader(sh);
+ if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh)
+}
+shader(gl.VERTEX_SHADER,`attribute vec3 p,n;attribute vec4 patina;attribute vec2 uv;
+ uniform vec3 pivot,center,spread;uniform vec2 rotation,scale,joints;
+ varying vec3 ao,local;varying vec2 st;varying vec3 norm;varying float height;
+ mat2 turn(float a){return mat2(cos(a),-sin(a),sin(a),cos(a));}
+ void main(){
+ ao=patina.rgb;local=p;vec3 v=p;v.xz=turn(joints.y)*v.xz;v+=pivot+spread;v.xz=turn(joints.x)*v.xz;
+ height=v.y;v-=center;v.xz=turn(-rotation.x)*v.xz;
+ v.yz=turn(-rotation.y)*v.yz;gl_Position=vec4(v.xy*scale,-v.z*.055,1.);
+ norm=n;norm.xz=turn(joints.x+joints.y-rotation.x)*n.xz;st=uv;}`);
+shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 ao,local;varying vec2 st;varying vec3 norm;varying float height;
+ uniform sampler2D atlas;uniform int mode;uniform bool glow;uniform vec2 finish;
+ void main(){
+ vec3 a=texture2D(atlas,st).rgb;
+ float key=max(0.,dot(norm,normalize(vec3(-.55,.91,.52))));
+ float fill=max(0.,dot(norm,normalize(vec3(1.,.55,.28))));
+ float rim=max(0.,dot(norm,normalize(vec3(.4,.85,-.9))));
+ if(mode==1)a=vec3(.66,.69,.69);
+ vec3 rgb=a*(vec3(.42,.46,.51)+vec3(.71,.66,.57)*key+vec3(.23,.28,.35)*fill)+vec3(.20,.23,.26)*pow(rim,4.);
+ if(mode==0){
+   float polish=1.-finish.x;
+   float grit=fract(sin(dot(floor(local*84.),vec3(.23,1.81,2.19)))*97.);
+   float dust=clamp(1.-height*.79,0.,1.);
+   a=mix(a,vec3(.39,.32,.22),dust*(.12+grit*.23));
+   rgb=a*(vec3(.29,.31,.34)+key*vec3(1.05,.94,.74)+fill*vec3(.24,.21,.16));
+   float strip=pow(max(0.,dot(norm,normalize(vec3(.68,.68,-.28)))),12.);
+   rgb+=vec3(.54,.73,.88)*strip*(.46+polish);
+   rgb+=vec3(.41,.56,.69)*pow(rim,5.);
+   rgb*=.95+grit*.1;
+   float shine=pow(max(dot(norm,normalize(vec3(-.33,.56,.84))),0.),8.+polish*50.);
+   rgb+=vec3(.98,.96,.83)*shine*polish*(.26+.62*finish.y)
+       +vec3(.58,.71,.78)*pow(rim,8.)*finish.y*.5;
+ }
+ if(mode==0)rgb*=sqrt(ao);
+ if(glow&&mode==0)rgb=vec3(.33,1.,.83);
+ if(mode==2)rgb=vec3(.04,.07,.09);
+ gl_FragColor=vec4(rgb,1.);}`);
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+const U=k=>gl.getUniformLocation(program,k);
+const buffers=doc.bufferViews.map(v=>{
+ if(!v.target)return null;
+ const b=gl.createBuffer();gl.bindBuffer(v.target,b);let start=offset+(v.byteOffset||0);
+ gl.bufferData(v.target,bytes.subarray(start,start+v.byteLength),gl.STATIC_DRAW);return b
+});
+const nodes=doc.nodes.sort((a,b)=>a.name.localeCompare(b.name));
+for(let node of nodes){
+ const [x,y,z]=node.extras.assembly_origin;node.pos=[x,z,-y];node.type=parseInt(node.name);
+ node.upper=node.type>=3;
+ const dir=Math.sign(x);
+ node.gap=[[0,0,0],[0,0,0],[dir*1.5,0,0],[0,.76,0],[0,1.65,0],[0,3.05,0],[dir*1.55,1.94,0],[dir*2.35,1.08,.6],[dir*2.94,.73,1.12],[dir*.61,1.84,-1.36],[0,3.36,-1.12],[.49,3.25,-1.41]][node.type];
+ $('part').add(new Option(node.name.replace('.',' / '),node.name))
+}
+let az=.58,el=.22,mode=0,ready=false;
+function draw(){
+ if(!ready)return;
+ let w=Math.round(canvas.clientWidth*devicePixelRatio),h=Math.round(canvas.clientHeight*devicePixelRatio);
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ gl.viewport(0,0,w,h);let bg=mode==2?.84:0;gl.clearColor(bg,bg,bg,mode==2?1:0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ let filter=$('part').value,visible=nodes.filter(n=>filter=='all'||filter==n.name||(filter=='base'&&!n.upper)||(filter=='upper'&&n.upper));
+ let gap=visible.length==1?0:$('split').value/100;
+ $('percent').value=Math.round(gap*100)+'%';$('angle').value=$('yaw').value+'°';$('head').value=$('look').value+'°';
+ let low=[99,99,99],high=[-99,-99,-99],tris=0;
+ for(let node of visible){
+   const a=node.upper?+$('yaw').value*Math.PI/180:0,b=node.type==5?+$('look').value*Math.PI/180:0;
+   node.rot=[a,b];
+   for(let prim of doc.meshes[node.mesh].primitives){
+     let ac=doc.accessors[prim.attributes.POSITION];
+     for(let j=0;j<8;j++){
+       let [x,y,z]=[0,1,2].map(i=>(j&(1<<i)?ac.max:ac.min)[i]);
+       let [X,Y,Z]=node.pos.map((v,i)=>v+node.gap[i]*gap);
+       X+=x*Math.cos(b)+z*Math.sin(b);Y+=y;Z+=z*Math.cos(b)-x*Math.sin(b);
+       let p=[X*Math.cos(a)+Z*Math.sin(a),Y,Z*Math.cos(a)-X*Math.sin(a)];
+       p.forEach((v,i)=>{low[i]=Math.min(low[i],v);high[i]=Math.max(high[i],v)})
+     }
+   }
+ }
+ let span=Math.max(...high.map((v,i)=>v-low[i])),s=1.48*$('zoom').value*Math.min(w,h)/span;
+ Object.assign($('shadow').style,{display:visible.length===16&&!gap&&!mode&&el>=0?'block':'none',top:(50+(high[1]-low[1])*25*Math.cos(el)*s/h)+'%',width:(366*s/w)+'%',height:((.56+Math.abs(Math.sin(el))*3.1)*100*s/h)+'%'});
+ gl.uniform3fv(U('center'),low.map((v,i)=>(v+high[i])/2));
+ gl.uniform2f(U('scale'),s/w,s/h);gl.uniform2f(U('rotation'),az,el);gl.uniform1i(U('mode'),mode);
+ for(let node of visible){
+   gl.uniform3fv(U('pivot'),node.pos);gl.uniform3fv(U('spread'),node.gap.map(v=>v*gap));gl.uniform2fv(U('joints'),node.rot);
+   for(let prim of doc.meshes[node.mesh].primitives){
+     for(let [k,attr,n] of [['p','POSITION',3],['n','NORMAL',3],['uv','TEXCOORD_0',2],['patina','COLOR_0',4]]){
+       let loc=gl.getAttribLocation(program,k),acc=doc.accessors[prim.attributes[attr]];
+       gl.bindBuffer(gl.ARRAY_BUFFER,buffers[acc.bufferView]);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,acc.componentType,!!acc.normalized,0,acc.byteOffset||0)
+     }
+     let acc=doc.accessors[prim.indices];gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buffers[acc.bufferView]);
+     let pbr=doc.materials[prim.material].pbrMetallicRoughness||{};
+     gl.uniform2f(U('finish'),pbr.roughnessFactor??1,pbr.metallicFactor??1);
+     gl.uniform1i(U('glow'),doc.materials[prim.material].emissiveFactor?1:0);
+     gl.drawElements(gl.TRIANGLES,acc.count,gl.UNSIGNED_SHORT,acc.byteOffset||0);tris+=acc.count/3
+   }
+ }
+ $('stats').textContent=tris.toLocaleString()+' triangles • '+visible.length+' rigid parts'
+}
+function btn(parent,text,fn){let b=document.createElement('button');b.textContent=text;b.onclick=fn;$(parent).append(b);return b}
+for(let [name,a,e] of [['3/4',.55,.31],['Front',0,0],['Side',Math.PI/2,0],['Rear',Math.PI,.14],['Top',0,Math.PI/2]])btn('cams',name,()=>{az=a;el=e;draw()});
+['Paint','Clay','Silhouette'].forEach((v,i)=>btn('modes',v,()=>{
+ mode=i;for(let b of $('modes').children)b.setAttribute('aria-pressed',b.textContent===v);draw()
+}));
+$('modes').firstChild.click();
+$('reset').onclick=()=>{for(let e of document.querySelectorAll('input'))e.value=e.defaultValue;$('part').value='all';az=.55;el=.31;$('modes').firstChild.click()};
+$('get').onclick=()=>{let a=document.createElement('a');a.download='K17.glb';a.href=URL.createObjectURL(new Blob([bytes],{type:'model/gltf-binary'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+for(let e of document.querySelectorAll('input,select'))e.oninput=draw;
+$('part').onchange=()=>{$('zoom').value=1;draw()};
+let prev;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);prev=[e.clientX,e.clientY]};
+canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){az-=(e.clientX-prev[0])*.012;el=Math.max(-1.57,Math.min(1.57,el+(e.clientY-prev[1])*.01));prev=[e.clientX,e.clientY];draw()}};
+canvas.onwheel=e=>{e.preventDefault();$('zoom').value*=Math.exp(-e.deltaY*.001);draw()};
+window.onresize=draw;
+let iv=doc.bufferViews[doc.images[0].bufferView],img=new Image();
+img.onload=()=>{
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+ for(let key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,gl.NEAREST);
+ ready=true;draw();URL.revokeObjectURL(img.src)
+};
+img.src=URL.createObjectURL(new Blob([bytes.slice(offset+iv.byteOffset,offset+iv.byteOffset+iv.byteLength)],{type:'image/png'}))
+</script></html>

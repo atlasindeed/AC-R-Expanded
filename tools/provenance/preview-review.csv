@@ -1,0 +1,4 @@
+path,sha256,classification,evidence
+README.md,306219cb457fad5aaf0d05441aa8f72901983086f163d1c283244decaf5b6c1b,original,M92 new overview and synthetic two-row example. Upstream credited. No engine source or game assets.
+TECHNICAL.md,d1428b51791d57e3058d90ffc25c0c0b33b9c44391d4d9f27742be879f48194f,original,M92 new analysis of M91F M91J M91L and M91N observations. Aggregate measurements only. No tables or engine source.
+check_trials.py,a7dabc77876897f9a2514cf8c735f596ed20610bca74cc511c17e3f43c2e6eed,original,M92 standalone Python comparison utility. Standard library only. Reviewed match-key checks and deterministic equality against the retained archive.

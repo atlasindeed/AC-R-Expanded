@@ -1,0 +1,163 @@
+Test project [build directory]
+      Start 30: custom_stage
+      Start 37: gen1_trainer
+      Start 39: gen1_ai_orig
+      Start 53: replay
+ 1/79 Test #53: replay ...........................   Passed    2.41 sec
+      Start 63: moa_reference_capture
+ 2/79 Test #63: moa_reference_capture ............   Passed    1.45 sec
+      Start 34: gen1_ai
+ 3/79 Test #39: gen1_ai_orig .....................   Passed    4.72 sec
+      Start 78: gen1_world_large
+ 4/79 Test #37: gen1_trainer .....................   Passed    5.83 sec
+      Start 51: upnp_io
+ 5/79 Test #30: custom_stage .....................   Passed    6.66 sec
+      Start 62: ac1_reference_stream_audit
+ 6/79 Test #34: gen1_ai ..........................   Passed    3.37 sec
+      Start 28: gen1_shot_path
+ 7/79 Test #78: gen1_world_large .................   Passed    2.72 sec
+      Start 46: rollback
+ 8/79 Test #28: gen1_shot_path ...................   Passed    0.54 sec
+      Start 27: gen1_world_scale
+ 9/79 Test #62: ac1_reference_stream_audit .......   Passed    1.31 sec
+      Start 55: lockstep
+10/79 Test #51: upnp_io ..........................   Passed    2.32 sec
+      Start 36: gen1_pilot
+11/79 Test #46: rollback .........................   Passed    0.88 sec
+      Start 47: brief
+12/79 Test #36: gen1_pilot .......................   Passed    0.27 sec
+      Start 48: msg
+13/79 Test #47: brief ............................   Passed    0.12 sec
+      Start 32: gen1_rank
+14/79 Test #55: lockstep .........................   Passed    0.49 sec
+      Start 25: gen1_mspec
+15/79 Test #48: msg ..............................   Passed    0.04 sec
+      Start 57: import
+16/79 Test #57: import ...........................   Passed    0.01 sec
+      Start 41: gen1_coop
+17/79 Test #41: gen1_coop ........................   Passed    0.01 sec
+      Start 74: game4_consort_check
+18/79 Test #74: game4_consort_check ..............   Passed    0.01 sec
+      Start 20: gen1_battle
+19/79 Test #20: gen1_battle ......................   Passed    0.02 sec
+      Start 52: light
+20/79 Test #52: light ............................   Passed    0.00 sec
+      Start 21: gen1_units
+21/79 Test #21: gen1_units .......................   Passed    0.02 sec
+      Start 43: gen1_missions
+22/79 Test #43: gen1_missions ....................   Passed    0.01 sec
+      Start 18: gen1_moves
+23/79 Test #18: gen1_moves .......................   Passed    0.01 sec
+      Start 24: mspec_check
+24/79 Test #24: mspec_check ......................   Passed    0.00 sec
+      Start 76: game4_sponsor_check
+25/79 Test #76: game4_sponsor_check ..............   Passed    0.01 sec
+      Start 12: gen2_fcs
+26/79 Test #12: gen2_fcs .........................   Passed    0.00 sec
+      Start 26: gen1_stage
+27/79 Test #26: gen1_stage .......................   Passed    0.01 sec
+      Start 49: invite
+28/79 Test #49: invite ...........................   Passed    0.00 sec
+      Start  9: gen2_move
+29/79 Test #32: gen1_rank ........................   Passed    0.11 sec
+      Start 29: kitbash
+30/79 Test #29: kitbash ..........................   Passed    0.01 sec
+      Start  2: stick
+31/79 Test  #9: gen2_move ........................   Passed    0.01 sec
+      Start 42: gen1_arena
+32/79 Test #42: gen1_arena .......................   Passed    0.00 sec
+      Start 23: gen1_eac
+33/79 Test  #2: stick ............................   Passed    0.01 sec
+      Start 72: game4_business_check
+34/79 Test #23: gen1_eac .........................   Passed    0.01 sec
+      Start 22: gen1_ours
+35/79 Test #72: game4_business_check .............   Passed    0.01 sec
+36/79 Test #22: gen1_ours ........................   Passed    0.00 sec
+      Start  1: core
+      Start 40: gen1_rogue
+37/79 Test  #1: core .............................   Passed    0.00 sec
+      Start 70: game4_career_check
+38/79 Test #40: gen1_rogue .......................   Passed    0.01 sec
+      Start 68: game4_roster_check
+39/79 Test #70: game4_career_check ...............   Passed    0.01 sec
+      Start 10: gen2_link
+40/79 Test #10: gen2_link ........................   Passed    0.00 sec
+      Start 65: game4_pack_check
+41/79 Test #68: game4_roster_check ...............   Passed    0.01 sec
+      Start 50: upnp
+42/79 Test #50: upnp .............................   Passed    0.00 sec
+      Start  4: battle_warn
+43/79 Test #65: game4_pack_check .................   Passed    0.01 sec
+      Start  6: hud_look
+44/79 Test  #4: battle_warn ......................   Passed    0.00 sec
+      Start 17: gen1_sim
+45/79 Test  #6: hud_look .........................   Passed    0.00 sec
+      Start 38: gen1_profile
+46/79 Test #17: gen1_sim .........................   Passed    0.00 sec
+      Start 11: gen2_acfile
+47/79 Test #25: gen1_mspec .......................   Passed    0.16 sec
+48/79 Test #38: gen1_profile .....................   Passed    0.00 sec
+      Start 44: gen1_moa_flow
+      Start  3: control_profile
+49/79 Test #11: gen2_acfile ......................   Passed    0.01 sec
+      Start 66: game4_rules_check
+50/79 Test  #3: control_profile ..................   Passed    0.00 sec
+      Start 35: qa_route
+51/79 Test #44: gen1_moa_flow ....................   Passed    0.01 sec
+      Start 15: gen1_perf
+52/79 Test #35: qa_route .........................   Passed    0.00 sec
+      Start 31: gen1_community
+53/79 Test #66: game4_rules_check ................   Passed    0.01 sec
+54/79 Test #15: gen1_perf ........................   Passed    0.01 sec
+      Start  7: mouse_aim
+      Start 13: gen2_arena
+55/79 Test #31: gen1_community ...................   Passed    0.01 sec
+56/79 Test  #7: mouse_aim ........................   Passed    0.00 sec
+      Start 54: models
+      Start 79: combat_geometry
+57/79 Test #13: gen2_arena .......................   Passed    0.01 sec
+      Start 56: model
+58/79 Test #54: models ...........................   Passed    0.01 sec
+      Start  8: gen1
+59/79 Test #79: combat_geometry ..................   Passed    0.01 sec
+60/79 Test #56: model ............................   Passed    0.00 sec
+      Start 14: gen1_fit
+      Start 16: gen1_anim
+61/79 Test  #8: gen1 .............................   Passed    0.01 sec
+62/79 Test #14: gen1_fit .........................   Passed    0.00 sec
+      Start 58: moa_region
+      Start 19: gen1_pose
+63/79 Test #16: gen1_anim ........................   Passed    0.01 sec
+64/79 Test #58: moa_region .......................   Passed    0.00 sec
+      Start 33: gen1_garage
+      Start 61: ac1_reference_model
+65/79 Test #19: gen1_pose ........................   Passed    0.01 sec
+66/79 Test #33: gen1_garage ......................   Passed    0.00 sec
+      Start 45: gen1_gimmick
+      Start 59: ac2_model
+67/79 Test #61: ac1_reference_model ..............   Passed    0.01 sec
+      Start 60: hub_ring
+68/79 Test #45: gen1_gimmick .....................   Passed    0.01 sec
+69/79 Test #59: ac2_model ........................   Passed    0.00 sec
+      Start  5: rumble
+70/79 Test #60: hub_ring .........................   Passed    0.00 sec
+71/79 Test  #5: rumble ...........................   Passed    0.00 sec
+72/79 Test #27: gen1_world_scale .................   Passed    1.05 sec
+      Start 77: gen1_career_sponsor
+73/79 Test #77: gen1_career_sponsor ..............   Passed    1.37 sec
+      Start 75: gen1_career_consort
+74/79 Test #75: gen1_career_consort ..............   Passed    1.23 sec
+      Start 71: gen1_career_extended
+75/79 Test #71: gen1_career_extended .............   Passed    0.96 sec
+      Start 73: gen1_career_business
+76/79 Test #73: gen1_career_business .............   Passed    1.18 sec
+      Start 69: gen1_career_roster
+77/79 Test #69: gen1_career_roster ...............   Passed    0.29 sec
+      Start 67: gen1_career_rules
+78/79 Test #67: gen1_career_rules ................   Passed    0.21 sec
+      Start 64: gen1_career
+79/79 Test #64: gen1_career ......................   Passed    0.16 sec
+
+100% tests passed, 0 tests failed out of 79
+
+Total Test time (real) =  14.23 sec

@@ -1,0 +1,76 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Foundry • Assembly review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e3e9ea;background:#121b25;font:14px system-ui}main{display:grid;grid-template-columns:1fr 310px;min-height:100vh}
+section{position:relative;background:radial-gradient(ellipse at 45% 50%,#374957,transparent 68%),repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 40px),repeating-linear-gradient(90deg,#ffffff05 0 1px,transparent 1px 40px)}
+canvas{display:block;width:100%;height:100vh;position:sticky;top:0;touch-action:none;cursor:grab}
+aside{padding:24px;background:#0e151e;border-left:1px solid #425260}header,footer{position:absolute;left:5%;pointer-events:none}header{top:5%}footer{bottom:4%;color:#b9cbd2}
+small,label,footer{font:12px monospace;letter-spacing:1px;text-transform:uppercase}small{color:#71e9d6}h1{font-size:31px;margin:6px 0;letter-spacing:-1px}h2{font-size:16px;margin:4px 0 15px}
+button,select{color:#eef1ee;font:13px system-ui;border:1px solid #455564;background:#1a2936;border-radius:4px;padding:5px;cursor:pointer}button:hover,select:hover{border-color:#69dbd2}
+label{display:block;margin:7px 0 3px;color:#a6bbc6}select{width:100%}button{margin:4px 4px 4px 0}button.active{color:#121b25;background:#73dfcf}p{color:#99adb8;font-size:12px;line-height:1.6}hr{border:0;border-top:1px solid #34414e;margin:16px 0}
+@media(max-width:760px){main{display:block}canvas{height:58vh}aside{padding:16px}h1{font-size:22px}footer{font-size:10px}}
+</style>
+<main><section><header><small>ACRGU &nbsp; / &nbsp; Foundry &nbsp; 01</small><h1 id="title"></h1><small id="stats"></small></header>
+<canvas></canvas><footer>Drag to orbit &nbsp; / &nbsp; Scroll to zoom</footer></section>
+<aside><h2>Assembly studies</h2><div id="presets"></div><hr><div id="slots"></div><hr>
+<button id="isolate">Inspect selected part</button><button id="reset">Reset view</button>
+<p id="note"></p><p>Static shape studies. Fit, movement clearance and individual role matches await review. Internal modules appear in isolation.</p></aside></main>
+<script>
+const models=/*MODELS*/, colors=/*COLORS*/, $=id=>document.getElementById(id);
+const c=document.querySelector('canvas'),gl=c.getContext('webgl',{antialias:true});
+if(!gl){$('note').textContent='Enable WebGL to review the models.';throw Error('WebGL required')}
+const prog=gl.createProgram();
+function shader(kind,src){let sh=gl.createShader(kind);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(prog,sh)}
+shader(gl.VERTEX_SHADER,'attribute vec3 pos,col; varying vec3 tint; uniform vec3 center; uniform vec2 rot,scale; void main(){vec3 p=pos-center;float a=rot.x,b=rot.y;float y=p.y*cos(a)+p.x*sin(a);gl_Position=vec4((p.x*cos(a)-p.y*sin(a))*scale.x,(p.z*cos(b)+y*sin(b))*scale.y,(y*cos(b)-p.z*sin(b))*.06,1.);tint=col;}');
+shader(gl.FRAGMENT_SHADER,'precision mediump float; varying vec3 tint;void main(){gl_FragColor=vec4(tint,1.);}');
+gl.linkProgram(prog);gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+for(let [i,k] of ['pos','col'].entries()){let a=gl.getAttribLocation(prog,k);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,i*12)}
+let yaw=-.55,pitch=.24,zoom=1,focusKey='head',single=false,count,span;
+const fields=['head','core','arms','legs','booster','back','hand','blade','generator','fcs','option'];
+const U=k=>gl.getUniformLocation(prog,k),sel=k=>$(k).value;
+function draw(){
+ c.width=c.clientWidth*devicePixelRatio;c.height=c.clientHeight*devicePixelRatio;gl.viewport(0,0,c.width,c.height);
+ let s=zoom*1.54*Math.min(c.width,c.height)/span;
+ gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform2f(U('rot'),yaw,pitch);gl.uniform2f(U('scale'),s/c.width,s/c.height);gl.drawArrays(gl.TRIANGLES,0,count);
+}
+function update(){
+ let data=[],lo=[99,99,99],hi=[-99,-99,-99];
+ const visible=fields.slice(0,8).filter(k=>!(+sel('arms').slice(-2)>=12&&['hand','blade'].includes(k))&&!(+sel('legs').slice(-2)>=27&&k==='booster'));
+ const keys=single?[sel(focusKey)]:visible.map(sel);
+ for(let k of fields)$(k).style.opacity=single?k===focusKey?1:.55:visible.includes(k)?1:.55;
+ for(let k of keys){
+  let {v,f}=models[k];
+  for(let p of v)p.forEach((x,j)=>{lo[j]=Math.min(lo[j],x);hi[j]=Math.max(hi[j],x)});
+  for(let [color,ids] of f){
+   const [a,b,d]=ids.map(j=>v[j]),u=b.map((x,j)=>x-a[j]),w=d.map((x,j)=>x-a[j]);
+   const n=u.map((_,j)=>u[(j+1)%3]*w[(j+2)%3]-u[(j+2)%3]*w[(j+1)%3]);
+   let light=color=='lamp'?1.1:.67+.44*(-.4*n[0]-.54*n[1]+.74*n[2])/Math.hypot(...n);
+   const rgb=colors[color].match(/../g).map(x=>parseInt(x,16)*light/255);
+   for(let j=2;j<ids.length;j++)for(let q of [ids[0],ids[j-1],ids[j]])data.push(...v[q],...rgb)
+  }
+ }
+ count=data.length/6;span=Math.max(...hi.map((x,j)=>x-lo[j]));
+ gl.uniform3fv(U('center'),hi.map((x,j)=>(x+lo[j])/2));gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+ $('title').textContent=single?sel(focusKey).toUpperCase()+' / '+models[sel(focusKey)].role:models[sel('legs')].role.toUpperCase()+'   /   '+sel('legs').slice(-2);
+ $('stats').textContent=(count/3).toLocaleString()+' triangles   ·   '+keys.length+' modules';
+ $('isolate').textContent=single?'Return to assembly':'Inspect selected part';
+ $('note').textContent=sel(focusKey)+' • '+models[sel(focusKey)].line+' / '+models[sel(focusKey)].role;
+ draw()
+}
+function home(){yaw=-.55;pitch=.24;zoom=1;draw()}
+for(let k of fields){
+ let label=document.createElement('label');label.textContent=k;label.htmlFor=k;
+ let el=document.createElement('select');el.id=k;
+ for(let id of Object.keys(models).filter(x=>x.startsWith(k+'-')))el.add(new Option(id.slice(-2)+'   '+models[id].line+' / '+models[id].role,id));
+ el.onfocus=()=>{focusKey=k};el.onchange=()=>{focusKey=k;single=fields.indexOf(k)>7||single;zoom=1;update()};
+ $('slots').append(label,el)
+}
+for(let [name,ids] of Object.entries({Scout:[0,0,0,0,0,0,3,0],Strider:[4,4,4,16,4,41,4,1],Quad:[8,2,2,23,2,53,5,2],Crawler:[11,5,8,32,8,10,8,5]})){
+ let b=document.createElement('button');b.textContent=name;b.onclick=()=>{ids.forEach((x,j)=>$(fields[j]).value=fields[j]+'-'+String(x).padStart(2,'0'));single=false;focusKey='head';update();home()};$('presets').append(b)
+}
+$('isolate').onclick=()=>{single=!single;update();home()};$('reset').onclick=home;
+c.onpointerdown=e=>c.setPointerCapture(e.pointerId);
+c.onpointermove=e=>{if(c.hasPointerCapture(e.pointerId)){yaw-=e.movementX*.012;pitch=Math.max(-1.5,Math.min(1.5,pitch+e.movementY*.01));draw()}};
+c.onwheel=e=>{e.preventDefault();zoom=Math.min(4,Math.max(.45,zoom*Math.exp(-e.deltaY*.001)));draw()};
+window.onresize=draw;$('presets').firstChild.click()
+</script>

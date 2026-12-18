@@ -1,0 +1,3 @@
+# M45 — shared multi-goal navigation
+
+M44 baseline. Replace repeated center-first mixed searches with one bounded Dijkstra search over all supported objective approaches. The first settled eligible goal minimizes estimated route cost within the sampled graph. Single-goal callers retain their API and budget semantics. The original objective is unchanged. Regression verifies a cheaper ground approach wins over a flight approach and an unsupported candidate. Headless build succeeded; full regression completion was interrupted by execution timeout. Budget exhaustion can still occur during expansion before a reachable goal settles. Graphical and original-disc validation remain outstanding.

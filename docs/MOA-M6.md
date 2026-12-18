@@ -1,0 +1,20 @@
+# MoA M6 — Final Mission normal entrance and combat
+
+Baseline: M5 (989b806). Includes the previously uncommitted M6 Seraph initializer fix: use original floor-relative height, 4000 height range and waypoint group 0 for both variants. See M5 static analysis.
+
+## Original reference and native adaptation
+
+ACG1PLUS docs/research/missions/moa/specs/moa-m19.json identifies the lift 221 controller endpoint check (0x800A6C80–0x800A6CEC), closing paired doors 226/227 at arrival, removing the lift 30 passes later with sound 6 and locked-line 159 (0x800A6CF0–0x800A6DB8), and a subsequent 120-pass wait, cutscene and 20-pass radio-idle delay before releasing the fight. The imported lift travels from y=-20000 to -8500; its collision floor is inset from its controller's bounding-box top. The imported record 0 begins above the arena, at engine coordinates (-1250,-20250,1250), not at the arena floor.
+
+- Added generic `lift_arrived` condition and `remove_lift` action. A removed lift cannot move or carry riders; its mesh and collision use the existing destroyed-breakable off-map displacement convention, not an exact engine section deletion. Player-contact carry now accepts actual floor-section contact for a spec-declared ridden lift, with a vertical distance check; update the player's interpolated y positions too.
+- Final Mission starts on its original lift, with controls held until release. Initial shaft-door opening is a native adaptation for the skipped introduction. Lift arrival closes paired doors; 30 ticks later locks them, posts sound 6 and removes the lift. After a further 120 ticks and radio-idle, a 20-tick control hold precedes boss activation. The original intro films, camera tracks, exact radio sequence, smoke/explosion visuals are still omitted. No generic combat-start radio is inserted for this mission, in accordance with the original module's start_sequence=false.
+- Boss completion and fade retain M5 timing. Missing lift cannot advance the arrival condition, but corrupt/missing geometry does not yet have a dedicated early abort; the long control hold can stall in that situation. Missing boss cannot grant victory.
+
+## Validation
+
+- All 56 automated CTest targets pass. Added checks for missing lift preventing release, real imported controller travel numbers, paired door command, 29/30-tick removal boundary, locked-line 159, stopped removed lift, release delay and previous victory/fade timing. These are synthetic tests, not original runtime traces.
+- SDL game, importer and mission builder link successfully. Native Linux offscreen OpenGL run from a fresh test preference directory using original US Disc 1 extracted assets, direct mission selector MOA-19, ordinary held fire (`ACR_HOLD=0,0,0,0,1`); no player position override, damage injection, seeded progress or forced outcome. Dummy audio backend. Log included in validation/moa-m6/normal-spawn-combat.log. Exit status 0, timed screenshot exit.
+- Player starts on section 221 at y=-20250, 8384 AP. At tick 572, y=-9135, still carried by the lift. Sound 6 appears before tick 660; floor section 221 no longer supports player, who falls to section 0, floor y=0, by tick 726, still 8384 AP. At tick 792 boss is active and both sides have received damage. At tick 968 boss AP 14620 (from 16800), player AP 318 (from 8384). This verifies descent, normal entry and bidirectional combat in one uninterrupted sortie. It does not establish a win, standard/enhanced balance or full original combat fidelity. The timed capture is not an interactive playthrough; the final screenshot was back at the hangar.
+- Previous M2's all-20 mission launch sweep remains historical; not rerun in M6. The enhanced variant was not retested disc-backed in M6. No Windows/physical controller/audio output/multiplayer validation. No original disc assets included in distribution.
+
+Next: complete a normal-input boss victory and retry path without scripted damage, verify campaign settlement and final ending, then broaden sustained mission playability tests before production rotating-hub changes. PP and AC1 remain paused for standalone MoA.

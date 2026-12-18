@@ -1,0 +1,3 @@
+# Gameplay 15
+Native scripted mission result evaluation now respects the script's area-point authority and ending countdown instead of allowing arena bounds to preempt them. AP destruction still loses; non-scripted arena behavior is unchanged. Regression tests cover pending failure, settled failure, completed objective outside arena bounds and destruction. Linux native build and 65/65 CTest passed.
+Original-disc MOA-13 direct seeded XR aggressor run timed out with two active enemy aircraft, 23 AP and no ammunition; no settlement or victory established. No pilot changes. Windows and continuous campaign untested.

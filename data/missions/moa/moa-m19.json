@@ -1,0 +1,334 @@
+{
+  "format": "acg1-mission-spec/1",
+  "game": "moa",
+  "slot": 19,
+  "name": "Final Mission",
+  "detail": "outline",
+  "data": "moa-m19.json",
+  "module": {
+    "every_tick": "0x800A6B54"
+  },
+  "player": {
+    "start": {
+      "placement": 0,
+      "src": "guess",
+      "rides_lift": 221
+    }
+  },
+  "units": [
+    {
+      "type": 1,
+      "kind": "enemy-ac",
+      "role": "target",
+      "note": "placement 4 (AP 16,800, flag 0x40)",
+      "brain": "0x800AC5E8",
+      "ac": {
+        "record_offset": "0xB818",
+        "model": 179,
+        "team": 2,
+        "team_word": "0x2",
+        "state": "biped",
+        "waypoint_group": 0,
+        "fly_height_range": 4000,
+        "fly_height_from": "own floor",
+        "src": "enemy-ac.md",
+        "layer": "final opponent. Own state 0x800A4310, think 0x800A2684 and hit 0x800A599C routines on top of the library (not read). If all 19 other missions are complete (0x8003EACB != 0) the handler rewrites the record's movement numbers first: lift 80, max climb 10240, air 2048 / 57344, boost 1536 / 32768",
+        "weapons": [
+          {
+            "kind": 0,
+            "descriptor": 2,
+            "attack": 528,
+            "flags": 23,
+            "impact": 0,
+            "range": 10000,
+            "burst": 5,
+            "refire": 2,
+            "speed": 700
+          },
+          {
+            "kind": 0,
+            "descriptor": 17152,
+            "attack": 1531,
+            "flags": 39,
+            "impact": 0,
+            "range": 12000,
+            "burst": 1,
+            "refire": 7,
+            "speed": 544
+          },
+          {
+            "kind": 1,
+            "descriptor": 122,
+            "attack": 1630,
+            "flags": 23,
+            "impact": 16,
+            "range": 9000,
+            "burst": 4,
+            "refire": 5,
+            "missile_row": 4,
+            "fuel": 120,
+            "life": 160,
+            "speed": 60,
+            "top": 300,
+            "turn": 90,
+            "cone": 1024
+          }
+        ]
+      }
+    }
+  ],
+  "gimmicks": [
+    {
+      "sections": [
+        221
+      ],
+      "kind": "lift"
+    },
+    {
+      "sections": [
+        226,
+        227
+      ],
+      "kind": "door"
+    }
+  ],
+  "points": [],
+  "objectives": [
+    {
+      "id": "final",
+      "text": "Defeat the final opponent",
+      "done_when": {
+        "deployed_destroyed": [
+          4
+        ]
+      }
+    }
+  ],
+  "fail": [],
+  "events": [
+    {
+      "id": "descent",
+      "when": {
+        "ticks_after_load": 0
+      },
+      "do": [
+        {
+          "hold_controls": 65535
+        },
+        {
+          "section_command": {
+            "sections": [
+              226,
+              227
+            ],
+            "cmd": 0
+          }
+        }
+      ],
+      "once": true
+    },
+    {
+      "id": "lift_down",
+      "when": {
+        "all": [
+          {
+            "after_event": "descent"
+          },
+          {
+            "lift_arrived": 221
+          }
+        ]
+      },
+      "do": [
+        {
+          "section_command": {
+            "sections": [
+              226,
+              227
+            ],
+            "cmd": 2
+          }
+        }
+      ],
+      "once": true
+    },
+    {
+      "id": "lift_blown",
+      "when": {
+        "ticks_after": {
+          "event": "lift_down",
+          "ticks": 30
+        }
+      },
+      "do": [
+        {
+          "lock": {
+            "sections": [
+              226,
+              227
+            ],
+            "message": 159
+          }
+        },
+        {
+          "sound": 6
+        },
+        {
+          "remove_lift": 221
+        }
+      ],
+      "once": true
+    },
+    {
+      "id": "radio_ready",
+      "when": {
+        "all": [
+          {
+            "ticks_after": {
+              "event": "lift_blown",
+              "ticks": 120
+            }
+          },
+          {
+            "radio_idle": true
+          }
+        ]
+      },
+      "do": [
+        {
+          "hold_controls": 20
+        }
+      ],
+      "once": true
+    },
+    {
+      "id": "intro",
+      "when": {
+        "ticks_after": {
+          "event": "radio_ready",
+          "ticks": 20
+        }
+      },
+      "do": [
+        {
+          "spawn": [
+            4
+          ]
+        }
+      ],
+      "once": true,
+      "src": "ACG1PLUS: release after radio delay"
+    },
+    {
+      "id": "boss_down",
+      "when": {
+        "after_event": "intro",
+        "deployed_destroyed": [
+          4
+        ]
+      },
+      "do": [
+        {
+          "keep_alive": 4
+        },
+        {
+          "hold_controls": 72
+        }
+      ],
+      "once": true,
+      "src": "ACG1PLUS full spec: counter -32, fade 40 ticks"
+    },
+    {
+      "id": "fade",
+      "when": {
+        "ticks_after": {
+          "event": "boss_down",
+          "ticks": 32
+        }
+      },
+      "do": [
+        {
+          "fade": {
+            "ticks": 40,
+            "to": "black"
+          }
+        }
+      ],
+      "once": true,
+      "src": "ACG1PLUS full spec"
+    },
+    {
+      "id": "win",
+      "when": {
+        "ticks_after": {
+          "event": "boss_down",
+          "ticks": 72
+        }
+      },
+      "do": [
+        {
+          "end": "complete",
+          "code": "0x80"
+        }
+      ],
+      "once": true,
+      "src": "ACG1PLUS full spec"
+    }
+  ],
+  "cutscenes": [
+    {
+      "n": 0,
+      "ticks": 120,
+      "takes": []
+    },
+    {
+      "n": 1,
+      "ticks": 80,
+      "takes": []
+    },
+    {
+      "n": 2,
+      "ticks": 96,
+      "takes": []
+    },
+    {
+      "n": 3,
+      "ticks": 130,
+      "takes": []
+    },
+    {
+      "n": 4,
+      "ticks": 310,
+      "takes": []
+    }
+  ],
+  "effects": [],
+  "raven": [],
+  "results": {
+    "extra_lines": null
+  },
+  "after": {
+    "next_mission": null
+  },
+  "unsure": [
+    "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+    "Intro step order and which of the 5 cutscenes play where (cutscene 4, 310 ticks, maybe the ending).",
+    "Phase 11: Objective sequence only. Final boss bespoke movement, weapons and alternate difficulty not decoded; no original combat fidelity claim. Intro and ending cinematics skipped.",
+    "Phase 13: original weapons verified; ground/flight cycle and faster variant authored, not original transformation or AI.",
+    "R5 restores objective sequence only; weapon metadata is reference only; specialized Seraph controller pending.",
+    "M6: original lift endpoint, door closure and removal restored; films and explosion visuals omitted. Opening shaft doors at descent start is a native traversal adaptation."
+  ],
+  "src": {
+    "objectives": "code",
+    "events": "code (missions.md)",
+    "units": "code (survey) + data",
+    "player": "guess"
+  },
+  "required_records": [
+    4
+  ],
+  "scripted_records": [
+    4
+  ],
+  "start_sequence": false
+}

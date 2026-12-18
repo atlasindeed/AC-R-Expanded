@@ -1,0 +1,116 @@
+/* A match (1v1, or two players with AI ACs in co-op): the fight plus the round around it (clock, knock-out,
+ * result, next round), in one plain struct that can be copied as a whole.
+ *
+ * That copy is the snapshot online play needs: rollback saves one before
+ * every step and goes back to it when a late input arrives, and a player
+ * joining mid-fight will be sent one. Everything that decides what happens
+ * next lives in here (integer only, no clocks, no globals); the pointers
+ * inside (each AC's def, the stage) point at data that stays the same for
+ * the whole match on both machines.
+ *
+ * The round rules are the VS mode's, as the test build's main loop ran them:
+ * a two-minute clock; a knock-out (or leaving the area) settles 12 Gen 1
+ * ticks after it; at time up the higher AP wins. After the round the game
+ * keeps running with the controls let go, so the ACs drop where they are,
+ * then the next round starts by itself. */
+#ifndef ACR_GEN1_MATCH_H
+#define ACR_GEN1_MATCH_H
+
+#include <stdint.h>
+
+#include "acr_gen1_ai.h"
+#include "acr_gen1_battle.h"
+
+typedef struct acr_gen1_match_rules {
+    int32_t round_ms;       /* length of a round (0 = no clock) */
+    int32_t next_round_ms;  /* after a round ends, the next one starts this much later (0 = never) */
+    int32_t arena_half;     /* the open test floor's square walls, world units (used without a stage) */
+    /* Computer pilots run inside the match (co-op against the AI): fighter
+     * k is flown by the AI when bit k of ai_mask is set, with profile ai[k].
+     * Their controls are made in acr_gen1_match_step, so both machines run
+     * the same pilots and rollback replays them. ai_half: the arena
+     * half-width the pilots steer by (0 = arena_half). ai_seed: their random
+     * numbers (both machines must use the same). */
+    uint8_t  ai_mask;
+    int32_t  ai_half;
+    uint32_t ai_seed;
+    acr_gen1_ai_profile ai[ACR_GEN1_MAX_FIGHTERS];
+    /* The pre-fight intro (SYSTEM > SETTINGS > GRAPHICS > FIGHT INTRO,
+     * docs/FIGHT-INTRO.md): the first round starts this much before READY
+     * (live_ms below 0), held as READY is (no controls, no clock, no AI).
+     * A player's skip (acr_gen1_intro_skip) jumps it to READY for everyone.
+     * 0 = no intro (as before 2026-12-07). Online it is the host's. */
+    int32_t intro_ms;
+} acr_gen1_match_rules;
+
+/* The round's start, as the original: READY with every pilot's controls
+ * held (the clock stopped), then GO as the controls come back, shown for
+ * ACR_GEN1_GO_MS more. Timings read off the user's recording of Master of
+ * Arena (2026-11-30); adjust in play. */
+#define ACR_GEN1_READY_MS 1000
+#define ACR_GEN1_GO_MS    800
+/* The pre-fight intro's length (rules.intro_ms when it is on): a stage
+ * fly-over with the match card, each AC up close, then a wide shot from
+ * behind the player (docs/FIGHT-INTRO.md). A skip waits this long first, so
+ * the button that started the fight can't skip it too. */
+#define ACR_GEN1_INTRO_MS      14000
+#define ACR_GEN1_INTRO_SKIP_MS 400
+
+typedef struct acr_gen1_match {
+    acr_gen1_battle b;
+    uint32_t frame;         /* steps run since the match began */
+    int32_t  round_ms;      /* time left in the round */
+    int32_t  ko_ms;         /* since the knock-out (or leaving the area) */
+    int32_t  over_ms;       /* since the round ended */
+    int32_t  live_ms;       /* since the round started (READY holds the controls, then GO); below 0
+                               during the first round's intro (rules.intro_ms) */
+    uint8_t  round_over;
+    uint8_t  result;        /* 1 or 2: that player won; 3: a draw */
+    uint8_t  time_up;       /* the round ended on the clock */
+    uint8_t  round;         /* rounds started, 1 = the first */
+    uint8_t  wins[2];       /* by team */
+    acr_gen1_ai ai[ACR_GEN1_MAX_FIGHTERS];   /* the computer pilots (rules.ai_mask) */
+    /* Presentation only (not in the hash): the controls each AC used in the
+     * latest step, so the computer ACs' poses follow what they pressed. */
+    acr_gen1_input shown_in[ACR_GEN1_MAX_FIGHTERS];
+} acr_gen1_match;
+
+/* A new match from a fight set up and ready to go (both ACs placed,
+ * weapons loaded). `start` is kept by the caller and used again for each
+ * new round. */
+void acr_gen1_match_init(acr_gen1_match *m, const acr_gen1_battle *start, const acr_gen1_match_rules *r);
+
+/* One step (battle.step_ms) with the players' controls: in[] / act[] hold
+ * one entry per fighter (entries for AI fighters are not read), at least
+ * two. While a round is over the controls are ignored. */
+void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const acr_gen1_match_rules *r,
+                         const acr_gen1_input in[], const acr_gen1_actions act[]);
+
+/* A player's controls that skip the intro: A (boost) pressed anew, or the
+ * blade / weapon switch button. Read from the controls both PCs share. */
+static inline int acr_gen1_intro_skip(const acr_gen1_input *in, const acr_gen1_actions *act) {
+    return in->boost_tapped || act->blade || act->next_weapon;
+}
+
+/* A check number of everything that decides the fight (positions, speeds,
+ * energy, AP, ammo, shots, random numbers, the clock). Two machines whose
+ * matches have the same hash at the same frame are still in step. Built
+ * field by field, so it does not depend on pointers or padding. */
+uint32_t acr_gen1_match_hash(const acr_gen1_match *m);
+
+/* The same check split by what it covers, plus each fighter's build (stats
+ * and animations), so two machines that differ can say where: compare the
+ * two arrays and name each section that differs. */
+enum {
+    ACR_SEC_CLOCK, ACR_SEC_BATTLE, ACR_SEC_SHOTS, ACR_SEC_UNITS, ACR_SEC_MISSION,
+    ACR_SEC_P_MOVE,                         /* then per fighter (up to 4): move, weapons, AI */
+    ACR_SEC_P_WEAPONS = ACR_SEC_P_MOVE + 1,
+    ACR_SEC_P_AI = ACR_SEC_P_MOVE + 2,
+    ACR_SEC_P_BUILD = ACR_SEC_P_MOVE + 12,  /* per fighter: AC stats */
+    ACR_SEC_P_ANIM = ACR_SEC_P_BUILD + 4,   /* per fighter: animations */
+    ACR_GEN1_HASH_SECTIONS = ACR_SEC_P_ANIM + 4
+};
+void acr_gen1_match_hash_sections(const acr_gen1_match *m, uint32_t out[ACR_GEN1_HASH_SECTIONS]);
+const char *acr_gen1_match_section_name(int section, char *buf, int size);
+
+#endif

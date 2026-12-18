@@ -1,0 +1,62 @@
+build/
+build-*/
+Data/
+Discs/
+Memory Card/
+*.bin
+*.cue
+*.iso
+*.chd
+src/platform/xbox/bin/
+src/platform/xbox/*.obj
+src/platform/xbox/*.d
+__pycache__/
+android/.gradle/
+android/gradle/
+android/gradlew
+android/gradlew.bat
+android/local.properties
+android/app/.cxx/
+android/app/build/
+android/build/
+
+# written by tests/test_gen1_ai_orig when run from here
+/ai-ladder-results.txt
+
+# Local imports, saves, credentials and build output (not part of source).
+/import/
+/imports/
+/saves/
+/Discs/
+/dist/
+/out/
+*.keystore
+*.jks
+*.pem
+*.key
+*.pfx
+*.pyc
+.env
+.env.*
+*.zip
+*.7z
+# Historical raw evidence lives in the immutable offline archive.
+/validation/*
+!/validation/m91l/
+/validation/m91l/*
+!/validation/m91l/*.csv
+!/validation/m91l/compare.py
+!/validation/m91l/ctest-final.log
+!/validation/m91l/comparison.log
+
+# Retired, noncompiled research references stored in the offline backup.
+/reference/ac1recomp/
+/reference/gen1-launcher/
+
+# Local research, saves and signing material
+*.chd
+*.mcr
+*.acrsave
+*.g4save
+*.p12
+*.sav

@@ -1,0 +1,18 @@
+# G4 disposable fixture; optional allied LYNX, not a canonical mission.
+id = "C39"
+name = "Fixture Escort Wing"
+requester = "Career fixture"
+map = 15
+layout = "none"
+reward = 18000
+time = "3:00"
+start_at = [0, 0, -9000, 0]
+fence = 14300
+add_from = 0
+add = [6, 0, 0, -3000, 2048]
+add = [6, 2000, 0, -2500, 2048]
+squad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+squad_paint = [18, 24, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
+squad = ["QUARTZ", "LYNX", 2, 1, -1000, 0, -8500, 0, "DUELIST"]
+win = "destroy all"
+pages = ["Temporary joint operation. Destroy all hostile units."]

@@ -1,0 +1,258 @@
+[
+  {
+    "mount_id": "keel.beltl",
+    "part_id": "silt.17.02.BeltL",
+    "assembly_origin": [
+      1.828,
+      0.0,
+      0.49
+    ],
+    "parent": "keel.hull",
+    "glb_translation": [
+      1.8279999494552612,
+      0.49000000953674316,
+      0
+    ],
+    "triangles": 1812
+  },
+  {
+    "mount_id": "keel.beltr",
+    "part_id": "silt.17.02.BeltR",
+    "assembly_origin": [
+      -1.828,
+      0.0,
+      0.49
+    ],
+    "parent": "keel.hull",
+    "glb_translation": [
+      -1.8279999494552612,
+      0.49000000953674316,
+      0
+    ],
+    "triangles": 1812
+  },
+  {
+    "mount_id": "keel.optic",
+    "part_id": "silt.17.05.Optic",
+    "assembly_origin": [
+      0.0,
+      -0.22,
+      3.43
+    ],
+    "parent": "keel.core",
+    "glb_translation": [
+      0,
+      1.4100000858306885,
+      0.2199999988079071
+    ],
+    "triangles": 844
+  },
+  {
+    "mount_id": "keel.manipulatorl",
+    "part_id": "silt.17.08.ManipulatorL",
+    "assembly_origin": [
+      2.35,
+      -1.74,
+      2.058
+    ],
+    "parent": "keel.elbowl",
+    "glb_translation": [
+      0.20999979972839355,
+      -0.21199989318847656,
+      1.6299999952316284
+    ],
+    "triangles": 224
+  },
+  {
+    "mount_id": "keel.elbowl",
+    "part_id": "silt.17.07.ElbowL",
+    "assembly_origin": [
+      2.14,
+      -0.11,
+      2.27
+    ],
+    "parent": "keel.shoulderl",
+    "glb_translation": [
+      0.5000001192092896,
+      -0.7699999809265137,
+      0.10999999940395355
+    ],
+    "triangles": 344
+  },
+  {
+    "mount_id": "keel.shoulderl",
+    "part_id": "silt.17.06.ShoulderL",
+    "assembly_origin": [
+      1.64,
+      0.0,
+      3.04
+    ],
+    "parent": "keel.core",
+    "glb_translation": [
+      1.6399999856948853,
+      1.0199999809265137,
+      0
+    ],
+    "triangles": 554
+  },
+  {
+    "mount_id": "keel.manipulatorr",
+    "part_id": "silt.17.08.ManipulatorR",
+    "assembly_origin": [
+      -2.35,
+      -1.74,
+      2.058
+    ],
+    "parent": "keel.elbowr",
+    "glb_translation": [
+      -0.20999979972839355,
+      -0.21199989318847656,
+      1.6299999952316284
+    ],
+    "triangles": 224
+  },
+  {
+    "mount_id": "keel.elbowr",
+    "part_id": "silt.17.07.ElbowR",
+    "assembly_origin": [
+      -2.14,
+      -0.11,
+      2.27
+    ],
+    "parent": "keel.shoulderr",
+    "glb_translation": [
+      -0.5000001192092896,
+      -0.7699999809265137,
+      0.10999999940395355
+    ],
+    "triangles": 344
+  },
+  {
+    "mount_id": "keel.shoulderr",
+    "part_id": "silt.17.06.ShoulderR",
+    "assembly_origin": [
+      -1.64,
+      0.0,
+      3.04
+    ],
+    "parent": "keel.core",
+    "glb_translation": [
+      -1.6399999856948853,
+      1.0199999809265137,
+      0
+    ],
+    "triangles": 554
+  },
+  {
+    "mount_id": "keel.fan",
+    "part_id": "silt.17.11.Fan",
+    "assembly_origin": [
+      1.13,
+      1.06,
+      3.773
+    ],
+    "parent": "keel.drivel",
+    "glb_translation": [
+      0.3830000162124634,
+      0.9930000305175781,
+      -0.309999942779541
+    ],
+    "triangles": 240
+  },
+  {
+    "mount_id": "keel.drivel",
+    "part_id": "silt.17.09.DriveL",
+    "assembly_origin": [
+      0.747,
+      0.75,
+      2.78
+    ],
+    "parent": "keel.core",
+    "glb_translation": [
+      0.746999979019165,
+      0.7599999904632568,
+      -0.75
+    ],
+    "triangles": 656
+  },
+  {
+    "mount_id": "keel.boom",
+    "part_id": "silt.17.10.Boom",
+    "assembly_origin": [
+      -1.13,
+      1.06,
+      3.773
+    ],
+    "parent": "keel.driver",
+    "glb_translation": [
+      -0.3830000162124634,
+      0.9930000305175781,
+      -0.309999942779541
+    ],
+    "triangles": 388
+  },
+  {
+    "mount_id": "keel.driver",
+    "part_id": "silt.17.09.DriveR",
+    "assembly_origin": [
+      -0.747,
+      0.75,
+      2.78
+    ],
+    "parent": "keel.core",
+    "glb_translation": [
+      -0.746999979019165,
+      0.7599999904632568,
+      -0.75
+    ],
+    "triangles": 656
+  },
+  {
+    "mount_id": "keel.core",
+    "part_id": "silt.17.04.Core",
+    "assembly_origin": [
+      0.0,
+      0.0,
+      2.02
+    ],
+    "parent": "keel.yaw",
+    "glb_translation": [
+      0,
+      0.4299999475479126,
+      0
+    ],
+    "triangles": 1508
+  },
+  {
+    "mount_id": "keel.yaw",
+    "part_id": "silt.17.03.Yaw",
+    "assembly_origin": [
+      0.0,
+      0.0,
+      1.59
+    ],
+    "parent": "keel.hull",
+    "glb_translation": [
+      0,
+      1.590000033378601,
+      0
+    ],
+    "triangles": 320
+  },
+  {
+    "mount_id": "keel.hull",
+    "part_id": "silt.17.01.Hull",
+    "assembly_origin": [
+      0,
+      0,
+      0
+    ],
+    "parent": null,
+    "glb_translation": [
+      0,
+      0,
+      0
+    ],
+    "triangles": 2332
+  }
+]

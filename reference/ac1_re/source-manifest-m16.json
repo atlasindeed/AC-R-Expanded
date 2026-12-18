@@ -1,0 +1,25 @@
+{
+  "baseline": "6198916565b412b3f3f9fa6c82befa028ea6feb4",
+  "archives": [
+    {
+      "archive": "AC1Recomp-master.zip",
+      "sha256": "88f37deefc62eb57cd1856e61ae5e04ed0ea47fc0c350f0bc071a3c0b87e70c4",
+      "zip_comment_revision": "9c5d168cca9541de23bd7f03539e30f837c02ae7"
+    },
+    {
+      "archive": "Armored-Core-Decomp-main.zip",
+      "sha256": "20acaa07fed6dbc6a8bd2c1814cec27e6331bf84a36f5dfa291f3cf06a0b1d50",
+      "zip_comment_revision": "13c4b8aadeb4972c2c634cd2f5daa08e11a2cbff"
+    },
+    {
+      "archive": "AC1_RE-main.zip",
+      "sha256": "8e16b22efa54a216ddb865237d8b5c17780b257fb582dffaba7ef1e7ca63f105",
+      "zip_comment_revision": "53010144eefabb86aafaf06b2bf893d75a0c1031"
+    },
+    {
+      "archive": "ACR-Expanded-MoA-M14-offline.zip",
+      "sha256": "049edef5dbe33436238bf00f68713efa3084b5de54669bd508cc195e8b3f5eff",
+      "zip_comment_revision": null
+    }
+  ]
+}

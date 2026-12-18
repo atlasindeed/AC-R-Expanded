@@ -1,0 +1,5 @@
+# M50 gameplay branch • 5 • Chase lift
+
+The nominal lift top is 250 above its center, while the collision surface actually supporting the pilot is near its center. M50 gameplay 4 logged a drop from section 39 back to 38. Applied the existing physical support check to MoA 07 lift 39 only. The moving area must match the exact imported section and be within the existing 64-unit vertical allowance. No remote flips, changed lift velocity, changed surface or player correction. The test starts outside the platform and checks actual ascent, carried position, chase and deployment.
+
+65/65 Linux. Direct M12 XR aggressor, MOA-07, 24500 ms. The previous route now rode to within 144 of the top but the pilot continued pressing Use and returned downstairs. The armored car really escaped at -3207,0,-3705, matching the independent route audit. The revised airport route stopped pressing Use on ascent and reached the runway on section 41. It then pursued a target in the tunnel and left the area. The exit by boost is a different maneuver from remaining on a moving deck. No victory from either run.

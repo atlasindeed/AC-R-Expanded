@@ -1,0 +1,267 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 5,
+ "name": "Enemy Fortress",
+ "detail": "outline",
+ "data": "moa-m05.json",
+ "module": {
+  "every_tick": "0x800A4170"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "turret-burst",
+   "was": "turret-10000",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 10-14"
+  },
+  {
+   "type": 2,
+   "kind": "turret-single",
+   "was": "turret-10000",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 6-9 (line of sight)"
+  },
+  {
+   "type": 3,
+   "kind": "drone-missile",
+   "was": "gun-fixed",
+   "rules": "enemy-units.md §8b",
+   "role": "enemy",
+   "note": "placements 15-22, reinforcements (flag 0x40)"
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "prop",
+   "note": "Opening carrier. Counted until off-map departure."
+  },
+  {
+   "type": 5,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 5 (flag 0x40)",
+   "name": "Stalker",
+   "brain": "0x800A9D64",
+   "ac": {
+    "record_offset": "0x8F94",
+    "model": 203,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 5000,
+    "fly_height_from": "own floor",
+    "src": "enemy-ac.md"
+   }
+  }
+ ],
+ "gimmicks": [],
+ "points": [],
+ "objectives": [
+  {
+   "id": "defenders",
+   "text": "Destroy the fortress defences",
+   "done_when": {
+    "deployed_destroyed": [
+     5
+    ]
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "reinforce",
+   "when": {
+    "left_below": 10,
+    "ticks_after_control": 0
+   },
+   "do": [
+    {
+     "note": "legacy 20-tick delay"
+    }
+   ],
+   "once": true,
+   "src": "decoded mission hook + Phase 12 sequencing"
+  },
+  {
+   "id": "drones",
+   "when": {
+    "ticks_after": {
+     "event": "reinforce",
+     "ticks": 20
+    }
+   },
+   "do": [
+    {
+     "spawn": [
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22
+     ]
+    }
+   ],
+   "once": true,
+   "src": "decoded mission hook + Phase 12 sequencing"
+  },
+  {
+   "id": "stalker",
+   "when": {
+    "after_event": "drones",
+    "left_below": 2
+   },
+   "do": [
+    {
+     "set_flag": "stalker_armed"
+    }
+   ],
+   "once": true,
+   "src": "decoded mission hook + Phase 12 sequencing"
+  },
+  {
+   "id": "stalker_arrival",
+   "when": {
+    "ticks_after": {
+     "event": "stalker",
+     "ticks": 159
+    }
+   },
+   "do": [
+    {
+     "spawn": [
+      5
+     ]
+    }
+   ],
+   "once": true,
+   "src": "decoded mission hook + Phase 12 sequencing"
+  },
+  {
+   "id": "stalker_down",
+   "when": {
+    "after_event": "stalker_arrival",
+    "deployed_destroyed": [
+     5
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 16
+    }
+   ],
+   "once": true,
+   "src": "decoded mission hook + Phase 12 sequencing"
+  },
+  {
+   "id": "line20",
+   "when": {
+    "ticks_after": {
+     "event": "stalker",
+     "ticks": 19
+    }
+   },
+   "do": [
+    {
+     "message": 20
+    }
+   ],
+   "once": true,
+   "src": "ACG1PLUS mission research, US FDAT 025"
+  },
+  {
+   "id": "line21",
+   "when": {
+    "ticks_after": {
+     "event": "stalker_arrival",
+     "ticks": 20
+    }
+   },
+   "do": [
+    {
+     "message": 21
+    }
+   ],
+   "once": true,
+   "src": "ACG1PLUS mission research, US FDAT 025"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ticks_after": {
+     "event": "stalker_down",
+     "ticks": 30
+    }
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "ACG1PLUS mission research, US FDAT 025"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 200,
+   "takes": [
+    5
+   ]
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 5,
+   "arena_rank": 16,
+   "name": "Stalker"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Carrier camera and destruction animation unverified. Remaining-record thresholds include waiting units and the departing carrier."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ },
+ "scripted_records": [
+  5,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22
+ ]
+}
