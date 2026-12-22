@@ -3,7 +3,10 @@ description: Compare engine behavior or reproduce a measurement
 body:
   - type: markdown
     attributes:
-      value: Use synthetic inputs only. No imports, saves, secrets or security reports. See SECURITY.md.
+      value: |
+        AC:R Expanded is a personal project that may continue privately. I can’t promise a reply, fix, or public release. You can report a problem without submitting code. See [Before you contribute](https://github.com/atlasindeed/AC-R-Expanded/blob/main/CONTRIBUTING.md).
+
+        Use synthetic inputs only. No imports, saves, secrets or security reports. See SECURITY.md.
   - type: textarea
     id: setup
     attributes:

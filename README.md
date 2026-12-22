@@ -17,6 +17,14 @@
 
 </div>
 
+## A personal project
+
+I work on AC:R Expanded in my own time. I share snapshots here so people can follow along. I may continue development privately, take the repository private, or stop publishing updates at any time.
+
+If I use your work, I’ll do my best to credit you accurately. I can’t promise a reply, payment, acceptance, ongoing support, or a public release. Please read [Before you contribute](CONTRIBUTING.md) first. If that arrangement doesn’t work for you, it’s completely fine to sit this one out.
+
+Please don’t redistribute the project without permission. Public visibility grants no additional redistribution rights beyond those already provided by applicable licenses, law, or GitHub’s terms.
+
 ## Overview
 
 **ACRGU** is an extensible native mech-combat engine developed under **Project AC:R Expanded**, and the foundation for **Game IV**, an original standalone game (working title). Historical compatibility and locally imported research data remain separate from the original production target.
