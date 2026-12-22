@@ -14,6 +14,12 @@ int main(void) {
     EXPECT(nest_progress(progress, 500.f/1500) == 0.5f);
     EXPECT(nest_progress(progress, 900.f/1500) > progress);
     EXPECT(nest_progress(progress, 1600.f/1500) == 1);
+    for (int n=1;n<=9;++n) {
+        EXPECT(nest_row_height(n)>=32);
+        EXPECT(NEST_ROW_Y+n*nest_row_height(n)<408);
+    }
+    EXPECT(NEST_ROW_X+NEST_ROW_W<NEST_AC_X-2);
+    EXPECT(NEST_AC_X+NEST_AC_W+2<640 && NEST_AC_Y+NEST_AC_H+2<408);
     float pos = X_MAIL;
     int col = acr_hub_step(X_MAIL, 1, X_COLS, &pos);
     EXPECT(col == X_SYSTEM && pos == -1);

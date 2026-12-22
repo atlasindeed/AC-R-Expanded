@@ -16,7 +16,7 @@ static acr_gen1_ac_def make_def(const acr_gen1_stage *stage) {
     d.stats.thrust = 32; d.stats.thrust_80 = 25; d.stats.thrust_120 = 38;
     d.stats.turn_accel = 22; d.stats.turn_speed = 41; d.stats.friction = 43;
     acr_gen1_motion_from_stats(&d.stats, &d.motion);
-    static acr_gen1_root_track walk = { 4, 2, k_walk }, jump = { 9, 2, k_jump };
+    static acr_gen1_root_track walk = { 4, 2, k_walk, 0, 0 }, jump = { 9, 2, k_jump, 0, 0 };
     d.anim[ACR_GEN1_ANIM_WALK] = &walk;
     d.anim[ACR_GEN1_ANIM_JUMP] = &jump;
     d.landing_steps = 20;

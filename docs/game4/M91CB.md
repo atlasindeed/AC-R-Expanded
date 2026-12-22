@@ -294,3 +294,21 @@ console playback and live audio remain unverified.
 The combined branch and the separate audit branch each passed
 81/81 headless tests via check_local.py. Both synthetic scan tests
 passed separately on the audit branch.
+
+### Independent reference for the final approach
+
+Reviewed [schultheiscj/Armored-Core-MoA-Decomp at 12840c7](https://github.com/schultheiscj/Armored-Core-MoA-Decomp/tree/12840c7edd85eb606663cb573453cc846cc6db90).
+Its project code carries a CC0 1.0 dedication. This review uses it
+as behavioral evidence only. No source or game data was copied into
+the engine. Rights in the original game remain separate.
+
+All 80 SHA-1 values in configs/USA matched the local US Disc 1 inputs.
+For main.yaml compare disc/SLUS_010.30. For each fdatNNN.yaml compare
+unpacked/GG/COM/FDAT/NNN.bin. That establishes a common input revision.
+We did not rebuild the external project or verify its byte-matching claim.
+
+The FDAT 095 tick handler selects 0200, 0201 and 0202 at ticks 120,
+180 and 340, then 0803 in a later state. FDAT 207 masks the low
+byte at the runner before table lookup. The generic event handler
+can dispatch a variable index, but there is no call to that dispatcher
+in the reference's FDAT 095 C file. Keep film 4 unconfirmed.

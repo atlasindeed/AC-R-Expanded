@@ -109,15 +109,7 @@ static void nest_tile(nest_card p,float left,float fade) {
     acr_render_tris(m->v,m->count,0);
 }
 
-static void nest_draw(garage_ui *ui,float hud_w,int elapsed) {
-    const int col=ui->xmb_col;
-    const float left=(hud_w-640)*0.5f, target=(float)nest_slot(col);
-    const char *title=col==NEST_EX ? "EX ARENA" : k_col_name[col];
-    int remaining=elapsed;
-    ui->xmb_pos=nest_turn(ui->xmb_pos,target,&remaining);
-    /* Finish rotation before carrying the foreground tile into the header. */
-    if (ui->xmb_pos==target) ui->nest_ms=nest_advance(ui->nest_ms,ui->nest_open,remaining);
-    const int docked=ui->nest_ms==NEST_DOCK_MS;
+static void nest_field(float hud_w) {
     acr_hud_rect(0,0,hud_w,480,15,15,19,255,1);
     for (int y=0;y<480;y+=30) {
         for (float x=-60*(y/30%2);x<hud_w;x+=120) {
@@ -127,14 +119,44 @@ static void nest_draw(garage_ui *ui,float hud_w,int elapsed) {
             acr_hud_line(x+13,y+14,x+98,y+14,32,32,38,255);
         }
     }
+}
+
+void garage_draw_arena_header(float hud_w, int sub) {
+    const float left=(hud_w-640)*0.5f;
+    nest_field(hud_w);
+    nest_card cards[NEST_COUNT];
+    nest_layout(cards,(float)nest_slot(X_ARENA),X_ARENA,NEST_DOCK_MS);
+    nest_card badge=cards[NEST_COUNT-1];
+    badge.alpha=0.44f;
+    nest_tile(badge,left,1);
+    const char *title=sub ? "SUB-ARENA" : "ARENA";
+    acr_hud_text_size(left+94,52,title,22,0,0,0,255);
+    acr_hud_text_size(left+92,50,title,22,255,250,241,255);
+    acr_hud_rect(left+52,76,252,3,237,110,43,255,1);
+}
+
+static void nest_draw(garage_ui *ui,float hud_w,int elapsed) {
+    const int col=ui->xmb_col;
+    const float left=(hud_w-640)*0.5f, target=(float)nest_slot(col);
+    const char *title=col==NEST_EX ? "EX ARENA" : k_col_name[col];
+    int remaining=elapsed;
+    ui->xmb_pos=nest_turn(ui->xmb_pos,target,&remaining);
+    /* Finish rotation before carrying the foreground tile into the header. */
+    if (ui->xmb_pos==target) ui->nest_ms=nest_advance(ui->nest_ms,ui->nest_open,remaining);
+    const int docked=ui->nest_ms==NEST_DOCK_MS;
+    nest_field(hud_w);
     nest_card cards[NEST_COUNT];
     nest_layout(cards,ui->xmb_pos,col,ui->nest_ms);
     const float t=(float)ui->nest_ms/NEST_DOCK_MS;
     for (int i=0;i<NEST_COUNT;++i)
-        if (cards[i].alpha>0) nest_tile(cards[i],left,cards[i].col==col ? 1 : 1-t);
+        if (cards[i].alpha>0) {
+            if (cards[i].col==col) cards[i].alpha*=1-0.56f*t;
+            nest_tile(cards[i],left,cards[i].col==col ? 1 : 1-t);
+        }
     const float text_w=(float)SDL_strlen(title)*22;
     const float rule=fmaxf(218,text_w+24);
-    const float tx=left+(320-text_w/2)*(1-t)+92*t, ty=181-131*t;
+    const float dock=t*t*(3-2*t);
+    const float tx=left+(320-text_w/2)*(1-dock)+92*dock, ty=181-131*dock;
     acr_hud_text_size(tx+2,ty+2,title,22,0,0,0,255);
     acr_hud_text_size(tx,ty,title,22,255,250,241,255);
     acr_hud_rect(tx+(text_w-rule)/2,ty+26,rule,3,237,110,43,255,1);
@@ -152,22 +174,24 @@ static void nest_draw(garage_ui *ui,float hud_w,int elapsed) {
     if (docked) {
         const int n=col_items(col);
         if (ui->xmb_row>=n) ui->xmb_row=n-1;
+        const int garage=col==X_GARAGE;
+        const float x=left+NEST_ROW_X, w=garage ? NEST_ROW_W : 532;
+        const int step=nest_row_height(n);
+        if (garage) ui_nest_frame(left+NEST_AC_X-2,NEST_AC_Y-2,NEST_AC_W+4,NEST_AC_H+4,0);
         for (int j=0;j<n;++j) {
             const int id=col_item(col,j), on=j==ui->xmb_row, available=item_available(id);
             const char *label=menu_name(id);
-            const float x=left+66, y=114+j*32, ind=indent_of(id)*14;
-            float size=13;
-            if (SDL_strlen(label)*size>488-ind) size=(488-ind)/(float)SDL_strlen(label);
-            acr_hud_rect(x,y,508,32,90,108,175,255,0);
-            acr_hud_rect(x+1,y+1,506,30,on?186:13,on?77:14,on?14:20,255,1);
-            if (on) acr_hud_rect(x+2,y+2,504,2,255,176,58,255,1);
+            const float y=NEST_ROW_Y+j*step, ind=indent_of(id)*14;
+            const float len=(float)SDL_strlen(label);
+            const float size=fminf(16,(w-30-ind)/fmaxf(1,len));
+            ui_nest_frame(x,y,w,step,on);
             const int dim=is_heading(id)||!available;
-            acr_hud_text_size(x+10+ind,y+9,label,size,dim?166:255,dim?169:245,dim?190:226,255);
+            const float tx=x+14+ind, ty=y+(step-size)*0.5f;
+            acr_hud_text_size(tx+1,ty+2,label,size,0,0,0,255);
+            acr_hud_text_size(tx,ty,label,size,dim?166:255,dim?169:250,dim?190:241,255);
             if (!available)
-                acr_hud_line(x+9+ind,y+16,x+10+ind+SDL_strlen(label)*size,y+16,190,174,170,255);
+                acr_hud_line(tx,y+step/2,tx+len*size,y+step/2,190,174,170,255);
         }
-    }
-    if (docked) {
         const int id=col_item(col,ui->xmb_row);
         if (ui->xmb_hold_ms<1500) ui->xmb_hold_ms+=elapsed;
         if (ui->xmb_hold_ms>=1500) {

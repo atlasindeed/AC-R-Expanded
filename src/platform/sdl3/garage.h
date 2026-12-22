@@ -146,7 +146,8 @@ garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a);
 void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms);
 /* What goes behind the 3D models (the hangar, ASSEMBLY's panels): call
  * before drawing them, then garage_draw after. */
-void garage_draw_back(const garage_ui *ui, const garage_data *d, float hud_w);
+void garage_draw_back(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms);
+void garage_draw_arena_header(float hud_w, int sub);
 void garage_view_rect(float hud_w, float *x, float *y, float *w, float *h);
 /* Where this screen's AC goes (HUD units); 1 = the hangar main menu (the
  * AC stands on its gantry, seen from the front). */

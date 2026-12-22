@@ -38,7 +38,7 @@ static acr_gen1_weapon small_missile(void) {
     w.box_w = 200; w.box_h = 200; w.inner_w = 160; w.inner_h = 160;
     w.interval = 10; w.lock_value = 128; w.lock_ticks = (256 - 128) / 8; w.max_locks = 4;
     w.volley_a = 1; w.ignition = 1;
-    w.flight = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0 };
+    w.flight = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0, 0 };
     return w;
 }
 static acr_gen1_weapon blade(void) {

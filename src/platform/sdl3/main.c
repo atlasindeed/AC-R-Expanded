@@ -2521,7 +2521,25 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
     acr_mat_perspective(proj, 40.0f * 3.14159265f / 180.0f, (float)w / (float)h, 50.0f, 40000.0f);
     float eye[3] = { 0, 1000.0f, -2700.0f }, fwd[3] = { 0, -0.2f, 1 };
     const float up[3] = { 0, 1, 0 };
-    if (garage_wire_kinds(ui) || ui->screen == 1) {
+    acr_pose pose;
+    acr_lighting light = g_light;
+    const int nest = ui->screen == 0 && ui->nest_enabled && !ui->rogue;
+    if (nest) {
+        /* Fixed front view. Allow for asymmetric weapons and the nearest surface. */
+        float mn[3] = {-400,0,-400}, mx[3] = {400,1600,400};
+        light.ambient_r = light.ambient_g = light.ambient_b = 82;
+        light.light[0] = (acr_light_dir){-1200,-2800,2700,97,95,90};
+        if (g_model[0].ok) {
+            acr_pose_play(&g_model[0].skel, &g_model[0].anims, 0, 0, &pose);
+            demo_model_garage_pose(&g_model[0], &pose);
+            demo_model_pose_bounds(&g_model[0], &pose, mn, mx);
+        }
+        const float span = fmaxf(mx[1]-mn[1], (mx[0]-mn[0])*h/w);
+        eye[0] = -(mn[0]+mx[0])*0.5f;
+        eye[1] = (mn[1]+mx[1])*0.5f;
+        eye[2] = -mx[2] - fmaxf(span,100)/(2*tanf(20*3.14159265f/180)*0.91f);
+        fwd[1] = 0;
+    } else if (garage_wire_kinds(ui) || ui->screen == 1) {
         /* ASSEMBLE: the whole AC, about 80% of the box's height */
         float mn[3] = { -400, 0, -400 }, mx[3] = { 400, 1600, 400 };
         if (g_model[0].ok) demo_model_bounds(&g_model[0], 0, 0, mn, mx);
@@ -2563,12 +2581,12 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
     acr_mat_look(viewm, eye, fwd, up);
     for (int k = 0; k < 4; ++k) viewm[4 * k] = -viewm[4 * k];
     acr_render_view3d(x, y, w, h, proj, viewm, NULL);
-    for (int g = -2000; g <= 2000; g += 500) {   /* the hangar floor */
+    if (!nest) for (int g = -2000; g <= 2000; g += 500) {   /* the hangar floor */
         line3(v3((float)g, 0, -2000), v3((float)g, 0, 2000), 52, 70, 76);
         line3(v3(-2000, 0, (float)g), v3(2000, 0, (float)g), 52, 70, 76);
     }
     flush_scene();
-    const float yaw = 3.14159265f + (float)tick * 0.004f;
+    const float yaw = 3.14159265f + (nest ? 0 : (float)tick * 0.004f);
     unsigned wire = garage_wire_kinds(ui);
     {   /* A two-slot back unit (52 and up) sits on both shoulders: both light
          * up on either back row (only the selected side did; 2026-12-03). */
@@ -2582,9 +2600,10 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
     }
     g_model[0].emblem = emblem_texture(g_hangar.emblem);
     if (g_model[0].ok) {   /* MoA's garage pose: cannons on four legs / caterpillars lean 45 degrees */
-        acr_pose pose;
-        acr_pose_play(&g_model[0].skel, &g_model[0].anims, 0, tick, &pose);
-        demo_model_garage_pose(&g_model[0], &pose);
+        if (!nest) {
+            acr_pose_play(&g_model[0].skel, &g_model[0].anims, 0, tick, &pose);
+            demo_model_garage_pose(&g_model[0], &pose);
+        }
         /* Test aid (2026-12-03): ACR_DBG_LAYER=<n>[:<tick>] plays firing
          * layer n (the recoil) on this AC with its aim table settled (0 the
          * hand weapon's, 3 / 4 the left / right back unit's), looping, or
@@ -2604,7 +2623,7 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
             acr_aim_layer(&dbg, &g_model[0].skel, &g_model[0].anims, t < len ? ly : -1, t, &pose);
             if (SDL_getenv("ACR_DBG_YAW")) yaw_ = 3.14159265f + (float)SDL_atof(SDL_getenv("ACR_DBG_YAW")) * 3.14159265f / 180.0f;
         }
-        demo_model_draw_pose(&g_model[0], &pose, 0, 0, 0, yaw_, 1.0f, &g_light);
+        demo_model_draw_pose(&g_model[0], &pose, 0, 0, 0, yaw_, 1.0f, &light);
     } else { add_ac(v3(0, 0, 0), yaw, 0, 0); flush_scene(); }
     demo_model_set_wire(0, 0, 0, 0, 0);
 }
@@ -3107,6 +3126,42 @@ static int mission_reader_check(void) {
 #ifndef __ANDROID__
 #include "save_check.inc"
 #endif
+
+/* Own the garage clock and draw order. A minimized window skips presentation. */
+static int draw_garage_frame(SDL_Window *window, garage_ui *ui, const garage_data *data,
+                             const char *dir, const int parts[SLOT_COUNT], int model) {
+    static Uint64 garage_last_ms;
+    const Uint64 now_ms = SDL_GetTicks();
+    const int elapsed = garage_last_ms ? (int)(now_ms - garage_last_ms) : 0;
+    garage_last_ms = now_ms;
+    int pw = 0, ph = 0;
+    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+    if (pw < 1 || ph < 1) { SDL_Delay(10); return 0; }
+    acr_render_begin(pw, ph, 18, 22, 28);
+    refresh_model(0, dir, parts, model);
+    {
+        const float hud_w_ = 480.0f * (float)pw / (float)ph;
+        float ox, oy, ow, oh;
+        if (garage_over_hangar(ui)) draw_hangar_ac(ph, hud_w_, (unsigned)now_ms);   /* the room behind the CRT pop-up */
+        garage_set_unsaved(!g_settings.autosave && g_unsaved && !ui->rogue);
+        garage_draw_back(ui, data, acr_render_hud(0, 0, pw, ph), elapsed);   /* the dimmed room and the pop-up's window */
+        const int obit = garage_option_model(ui, data, hud_w_, &ox, &oy, &ow, &oh);
+        float hx_, hy_, hw_, hh_;
+        const char *ckind = NULL;
+        int cindex = 0;
+        if (obit >= 0) draw_option_model(obit, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
+        else {
+            const int vr = garage_view_rect_ui(ui, hud_w_, &hx_, &hy_, &hw_, &hh_);
+            if (vr == 1) draw_hangar_ac(ph, hud_w_, (unsigned)now_ms);
+            else if (vr == 0) draw_garage_ac(ui, pw, ph, hud_w_, (unsigned)(now_ms / 16));
+        }
+        if (garage_candidate_model(ui, data, hud_w_, &ckind, &cindex, &ox, &oy, &ow, &oh))
+            draw_menu_part(ckind, cindex, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
+    }
+    garage_draw(ui, data, acr_render_hud(0, 0, pw, ph), elapsed);
+    mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
+    return 1;
+}
 
 int main(int argc, char **argv) {
     SDL_SetAppMetadata("AC:R Expanded", "MoA-M15", "org.acr-expanded.desktop");
@@ -7127,36 +7182,7 @@ int main(int argc, char **argv) {
             goto present;
         }
         if (mode == 0) {
-            static Uint64 garage_last_ms;
-            const Uint64 now_ms = SDL_GetTicks();
-            const int elapsed = garage_last_ms ? (int)(now_ms - garage_last_ms) : 0;
-            garage_last_ms = now_ms;
-            int pw = 0, ph = 0;
-            SDL_GetWindowSizeInPixels(window, &pw, &ph);
-            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
-            acr_render_begin(pw, ph, 18, 22, 28);
-            refresh_model(0, dir, parts, ac_data[0].model);
-            {
-                const float hud_w_ = 480.0f * (float)pw / (float)ph;
-                float ox, oy, ow, oh;
-                if (garage_over_hangar(&gui)) draw_hangar_ac(ph, hud_w_, (unsigned)now_ms);   /* the room behind the CRT pop-up */
-                garage_draw_back(&gui, &gdata, acr_render_hud(0, 0, pw, ph));   /* the dimmed room and the pop-up's window */
-                const int obit = garage_option_model(&gui, &gdata, hud_w_, &ox, &oy, &ow, &oh);
-                float hx_, hy_, hw_, hh_;
-                const char *ckind = NULL;
-                int cindex = 0;
-                if (obit >= 0) draw_option_model(obit, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
-                else {
-                    const int vr = garage_view_rect_ui(&gui, hud_w_, &hx_, &hy_, &hw_, &hh_);
-                    if (vr == 1) draw_hangar_ac(ph, hud_w_, (unsigned)now_ms);
-                    else if (vr == 0) draw_garage_ac(&gui, pw, ph, hud_w_, (unsigned)(now_ms / 16));
-                }
-                if (garage_candidate_model(&gui, &gdata, hud_w_, &ckind, &cindex, &ox, &oy, &ow, &oh))
-                    draw_menu_part(ckind, cindex, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
-            }
-            garage_set_unsaved(!g_settings.autosave && g_unsaved && !gui.rogue);
-            garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
-            mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
+            if (!draw_garage_frame(window, &gui, &gdata, dir, parts, ac_data[0].model)) continue;
             goto present;
         }
         /* A screen above (the garage's hub, the net screens) can switch to a

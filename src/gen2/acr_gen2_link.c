@@ -11,7 +11,8 @@ const acr_gen2_build acr_gen2_test_build = {
     {1, 348, 0}, {1, 153, 201}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {1, 405, 6}, {0, 0, 0},
     0, 88, 7630, 162, 140, 906, 0, 0, 10, 109, 10,   /* legs */
     2460, 20000, 3600,  9800, 4350,  9947, 34000, 4500,  0x0000, 0,
-    0, 6, 6, 0, 0   /* no blade; ZAN-414/SLA's swing timing (arms w15, w18) */
+    0, 6, 6, 0, 0,   /* no blade; ZAN-414/SLA's swing timing (arms w15, w18) */
+    0   /* no shield */
 };
 
 /* B 453 by the walk table (gen2-movement.md): loops of 30 units in 64 frames,

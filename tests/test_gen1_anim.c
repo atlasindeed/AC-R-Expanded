@@ -29,7 +29,7 @@ int main(void) {
     EXPECT(acr_gen1_stepper_next(&s) == 2);
 
     static const acr_gen1_root_key keys[] = { { 2, 0, 0, -100 }, { 5, 0, -30, -250 } };
-    const acr_gen1_root_track t = { 5, 2, keys };
+    const acr_gen1_root_track t = { 5, 2, keys, 0, 0 };
     int32_t d[3];
     unsigned n;
     EXPECT(acr_gen1_root_span(&t, 0, d, &n) && n == 2 && d[2] == -100);

@@ -317,8 +317,13 @@ int demo_model_bounds(const demo_model *m, int anim, unsigned tick, float mn[3],
     if (!m->ok) return 0;
     acr_pose pose;
     acr_pose_play(&m->skel, &m->anims, anim, tick, &pose);
+    return demo_model_pose_bounds(m, &pose, mn, mx);
+}
+
+int demo_model_pose_bounds(const demo_model *m, const acr_pose *pose, float mn[3], float mx[3]) {
+    if (!m->ok) return 0;
     float mat[ACR_SKEL_MAX_NODES][12];
-    acr_pose_matrices(&m->skel, &pose, mat);
+    acr_pose_matrices(&m->skel, pose, mat);
     int found = 0;
     for (int i = 0; i < m->skel.count; ++i) {
         const acr_skel_node *node = &m->skel.node[i];

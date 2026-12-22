@@ -1796,7 +1796,8 @@ int main(void) {
         EXPECT(!rec(4)->frozen && said(37) && !acr_gen1_mspec_frozen(&b));
         static acr_gen1_battle before_boss; before_boss=b;
         kill(6);acr_gen1_mission_tick(&b);EXPECT(!b.mission.end_ticks&&b.mission.run.hold);
-        for(int t=0;t<28;++t)acr_gen1_mission_tick(&b);EXPECT(!saw_out(ACR_MSO_FADE_BLACK,31));
+        for(int t=0;t<28;++t) acr_gen1_mission_tick(&b);
+        EXPECT(!saw_out(ACR_MSO_FADE_BLACK,31));
         acr_gen1_mission_tick(&b);EXPECT(saw_out(ACR_MSO_FADE_BLACK,31));
         for(int t=0;t<30;++t) acr_gen1_mission_tick(&b);
         EXPECT(!said(153) && !b.mission.end_ticks);

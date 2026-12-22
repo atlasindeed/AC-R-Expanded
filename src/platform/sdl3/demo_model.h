@@ -105,6 +105,7 @@ float demo_model_guarded_walk_mix(const demo_model *m, acr_pose *base, const acr
 
 /* The AC's box posed by `anim` at `tick` (right, up, forward of its feet,
  * world units at scale 1, facing yaw 0). 0 when nothing is drawn. */
+int demo_model_pose_bounds(const demo_model *m, const acr_pose *pose, float mn[3], float mx[3]);
 int demo_model_bounds(const demo_model *m, int anim, unsigned tick, float mn[3], float mx[3]);
 
 /* The forward-most point of the parts in `kinds` (bits 1 << ACR_PART_*),

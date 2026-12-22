@@ -103,7 +103,7 @@ menu appears once the tile arrives. Cancel reverses docking.
 Up and down choose an action and Confirm runs it. EX Arena uses the same
 availability check and command as its entry in the Arena tree.
 The tile drawings, bitmap heading, industrial pattern and timings are
-provisional. Registration, Garage preview composition, Arena
+provisional. Registration, Arena
 Reference Only behavior and the combat HUD require separate checks.
 
 ## Verification
@@ -143,3 +143,50 @@ width before fade. Additional cases exercised the unextended hold,
 a 200 ms frame gap, debrief, minimum frames, input release and the
 old card. Replay rules remain 59. Verify real cached, slow and failed
 launches on Windows, including audio and controller input.
+
+
+## Garage submenu checkpoint
+
+On `feature/nest-garage` at `7f4379e`, the icon darkens as the title
+and orange rule settle over it. The commands appear on the left and
+the equipped AC appears on the right on the frame docking completes.
+The preview camera fits the fixed front-facing garage pose, including
+the changed angle of raised back units. Panel lighting stays local.
+The carousel skips rendering the hidden 3D hangar. The CRT fallback
+retains its hangar and the Rogue garage keeps its separate route.
+
+Retain the existing menu commands and availability checks. Optional
+parts still live in Assembly. Other categories use the full width
+for long labels. Arena here is the category chooser. The opponent
+roster, Reference Only state and profile are covered in the Arena inspection checkpoint below.
+
+Linux x86-64 software EGL checks used 640×480 and 854×480 with a
+local US import. Checked the starter and a second build with leg
+index 21, all nine hub slots, cancel during entry, repeated confirm,
+and Arena heading navigation. At 640×480 a confirm at 299 ms stayed
+in the hub. At 300 ms the preview appeared, Assembly opened on the
+next confirm and backing out restored the preview. A separate run
+checked the CRT viewport. The preview video uses synthetic input.
+Other builds, hardware controls, Windows and audio timing remain open.
+
+## Arena inspection checkpoint
+
+On `feature/nest-arena` at `daf864a`, the MoA ranked roster opens
+before qualification. The Reference Only label and the challenge
+check use the existing sub-arena completion rule. The selected pilot
+can be inspected. Confirm inside a locked profile leaves it open.
+The CRT fallback shares the browsing rule. Other ladders retain
+their access checks.
+
+The Nest layout keeps seven visible rows, the docked badge and
+the orange focus bar. Unranked sub-arena rows show double dashes.
+The supplied guide also shows Reference Only on an unranked list.
+The original story condition for that screen remains unverified.
+The current sub-arena stays playable under the existing rules.
+
+Software EGL checks used a fresh preferences directory, a local US
+Disc 1 import and the starter build at 640×480 and 854×480. Repeated
+Confirm on the locked ranked profiles never reached stage selection.
+Noble's Starmine profile in the sub-arena did reach stage selection.
+The debug unlock also reached stage selection on the ranked roster.
+Windows, controller input and live console comparison remain open.

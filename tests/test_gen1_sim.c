@@ -30,10 +30,10 @@ static acr_gen1_ac_def make_def(void) {
     return d;
 }
 
-static const acr_gen1_input k_none = { 0, 0, 0, 0, 0, 0, 0 };
-static const acr_gen1_input k_fwd = { 1, 0, 0, 0, 0, 0, 0 };
-static const acr_gen1_input k_boost = { 1, 0, 0, 1, 0, 0, 0 };
-static const acr_gen1_input k_up = { 0, 0, 0, 1, 0, 0, 0 };
+static const acr_gen1_input k_none = { 0 };
+static const acr_gen1_input k_fwd = { .move = 1 };
+static const acr_gen1_input k_boost = { .move = 1, .boost = 1 };
+static const acr_gen1_input k_up = { .boost = 1 };
 
 /* A script of inputs, one per Gen 1 tick: walk, ground boost, slide, hop,
  * air boost with a turn, fall, land, walk back, jump and rise. */
@@ -86,14 +86,14 @@ int main(void) {
 
     /* Walking forward and right at facing 0 moves along the diagonal. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
-    const acr_gen1_input diag = { 1, 0, 1, 0, 0, 0, 0 };
+    const acr_gen1_input diag = { .move = 1, .strafe = 1 };
     for (int i = 0; i < 6; ++i) acr_gen1_ac_step(&ac, &d, diag);
     EXPECT(ac.x > 0 && ac.z > 0 && ac.x - ac.z < 4 * 64 && ac.z - ac.x < 4 * 64);
 
     /* Turning on the spot is a state of its own, entered at a stand check
      * (2 ticks) from rate 0: +6 a tick up to 38; let go, it stops at once. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
-    const acr_gen1_input turn = { 0, 1, 0, 0, 0, 0, 0 };
+    const acr_gen1_input turn = { .turn = 1 };
     for (int i = 0; i < 2; ++i) acr_gen1_ac_step(&ac, &d, turn);
     EXPECT(ac.yaw == 0 && ac.turn_rate == 0);
     for (int i = 0; i < 10; ++i) acr_gen1_ac_step(&ac, &d, turn);
@@ -103,7 +103,7 @@ int main(void) {
     EXPECT(ac.turn_rate == 0 && ac.yaw == 6 + 12 + 18 + 24 + 30 + 36 + 38 * 4);
     /* Turning while walking winds down instead (by the turn acceleration). */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
-    const acr_gen1_input walk_turn = { 1, 1, 0, 0, 0, 0, 0 };
+    const acr_gen1_input walk_turn = { .move = 1, .turn = 1 };
     for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&ac, &d, walk_turn);
     EXPECT(ac.turn_rate == 38);
     acr_gen1_ac_step(&ac, &d, k_fwd);
@@ -166,9 +166,9 @@ int main(void) {
      * out); both stop the AC dead. The old stand-in stays as a test switch. */
     {
         static const acr_gen1_root_key k_hard[] = { { 13, 0, 0, 0 } };
-        static acr_gen1_root_track hard = { 13, 1, k_hard };
+        static acr_gen1_root_track hard = { 13, 1, k_hard, 0, 0 };
         static const acr_gen1_root_key k_soft[] = { { 6, 0, 0, 0 } };
-        static acr_gen1_root_track soft = { 6, 1, k_soft };
+        static acr_gen1_root_track soft = { 6, 1, k_soft, 0, 0 };
         acr_gen1_ac_def dl = make_def();
         dl.anim[ACR_GEN1_ANIM_LAND] = &hard;
         dl.anim[ACR_GEN1_ANIM_LAND_SOFT] = &soft;
@@ -348,7 +348,7 @@ int main(void) {
      * is a tick let go, then the press: the hop comes on the next tick. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
     for (int i = 0; i < 14; ++i) acr_gen1_ac_step(&ac, &d, k_boost);
-    const acr_gen1_input tap = { 1, 0, 0, 1, 1, 0, 0 };
+    const acr_gen1_input tap = { .move = 1, .boost = 1, .boost_tapped = 1 };
     int32_t e_tap = ac.energy;
     acr_gen1_ac_step(&ac, &d, tap);
     EXPECT(ac.state == ACR_GEN1_GROUND && ac.gb == ACR_GEN1_GB_FWD && ac.energy > e_tap);   /* let go: free */
@@ -362,7 +362,7 @@ int main(void) {
         dc.motion.crouch_turn_accel = 3; dc.motion.crouch_turn_max = 28;
         acr_gen1_ac_spawn(&ac, &dc, 0, 0, 0);
         ac.vz = 4000;
-        const acr_gen1_input kneel = { 1, 1, 0, 0, 0, 0, 1 };
+        const acr_gen1_input kneel = { .move = 1, .turn = 1, .crouch = 1 };
         acr_gen1_ac_step(&ac, &dc, kneel);
         EXPECT(ac.vz == 3500 && ac.z == 3500 && ac.turn_rate == 3);
         for (int i = 0; i < 30; ++i) acr_gen1_ac_step(&ac, &dc, kneel);
@@ -427,7 +427,7 @@ int main(void) {
     {
         acr_gen1_ac t;
         acr_gen1_ac_spawn(&t, &d, 0, 0, 0);
-        acr_gen1_input look = { 0, 0, 0, 0, 0, 1, 0 };
+        acr_gen1_input look = { .look = 1 };
         acr_gen1_ac_step(&t, &d, look);
         EXPECT(t.pitch == ACR_GEN1_PITCH_RATE);
         for (int k = 0; k < 40; ++k) acr_gen1_ac_step(&t, &d, look);
@@ -826,11 +826,11 @@ int main(void) {
 
         /* Turn: full right x turns as the button; a half push caps the turn
          * at (1/2)^1.5 of the legs' speed (38 -> 13). */
-        acr_gen1_input t_full = { 0, 1, 0, 0, 0, 0, 0 };
+        acr_gen1_input t_full = { .turn = 1 };
         t_full.stick_rx = 127;
         acr_gen1_ac_spawn(&a, &d, 0, 0, 0);
         acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
-        const acr_gen1_input turn_btn = { 0, 1, 0, 0, 0, 0, 0 };
+        const acr_gen1_input turn_btn = { .turn = 1 };
         for (int i = 0; i < 12; ++i) { acr_gen1_ac_step(&a, &d, turn_btn); acr_gen1_ac_step(&b, &d, t_full); }
         EXPECT(a.yaw == b.yaw && a.turn_rate == b.turn_rate);
         acr_gen1_input t_half = t_full;
@@ -838,7 +838,7 @@ int main(void) {
         acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
         for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&b, &d, t_half);
         EXPECT(b.turn_rate == 13);
-        acr_gen1_input t_neg = { 0, -1, 0, 0, 0, 0, 0 };
+        acr_gen1_input t_neg = { .turn = -1 };
         t_neg.stick_rx = -64;
         acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
         for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&b, &d, t_neg);
@@ -851,7 +851,7 @@ int main(void) {
 
         /* Look: never faster than the button; slow near the centre; held at
          * the edge it ramps up to the button's speed. */
-        const acr_gen1_input up_btn = { 0, 0, 0, 0, 0, 1, 0 };
+        const acr_gen1_input up_btn = { .look = 1 };
         acr_gen1_input up_small = up_btn, up_edge = up_btn;
         up_small.stick_ry = 30;
         up_edge.stick_ry = 127;

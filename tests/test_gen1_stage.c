@@ -183,7 +183,7 @@ int main(void) {
         acr_gen1_ac_def def = make_def(&st);
         acr_gen1_ac ac;
         acr_gen1_ac_spawn(&ac, &def, 0, 0, 1024);      /* facing +x */
-        const acr_gen1_input fwd = { 1, 0, 0, 0, 0, 0, 0 };
+        const acr_gen1_input fwd = { .move = 1 };
         int on_step = 0;
         for (int t = 0; t < 400; ++t) {
             acr_gen1_ac_step(&ac, &def, fwd);
@@ -203,7 +203,7 @@ int main(void) {
         acr_gen1_ac_def def = make_def(&st);
         acr_gen1_ac ac;
         acr_gen1_ac_spawn(&ac, &def, -3000 * 64, 0, 0);
-        const acr_gen1_input up = { 0, 0, 0, 1, 0, 0, 0 }, none = { 0, 0, 0, 0, 0, 0, 0 };
+        const acr_gen1_input up = { .boost = 1 }, none = { 0 };
         int32_t top = 0;
         for (int t = 0; t < 120; ++t) {
             acr_gen1_ac_step(&ac, &def, up);
@@ -219,7 +219,7 @@ int main(void) {
         acr_gen1_ac_def def = make_def(&st);
         acr_gen1_ac ac;
         acr_gen1_ac_spawn(&ac, &def, -4900 * 64, 0, 3072);      /* facing -x */
-        const acr_gen1_input fwd = { 1, 0, 0, 0, 0, 0, 0 };
+        const acr_gen1_input fwd = { .move = 1 };
         for (int t = 0; t < 200; ++t) acr_gen1_ac_step(&ac, &def, fwd);
         EXPECT(ac.state == ACR_GEN1_AIR && ac.y > 0);
     }
@@ -246,8 +246,8 @@ int main(void) {
         w->kind = ACR_GEN1_GUN; w->attack = 218; w->ammo = 200; w->range = 6100;
         w->interval = 5; w->speed = 700; w->shots = 1;
         b.f[0].weapons = 1; b.f[0].ammo[0] = 200;
-        const acr_gen1_input none[2] = { { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 } };
-        const acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0, 0, 0, 0 } }, idle[2] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+        const acr_gen1_input none[2] = { { 0 }, { 0 } };
+        const acr_gen1_actions fire[2] = { { .fire = 1 }, { 0 } }, idle[2] = { { 0 }, { 0 } };
         const uint16_t ammo = b.f[0].ammo[0];
         acr_gen1_battle_step(&b, none, fire);
         EXPECT(b.f[0].ammo[0] == ammo - 1);
@@ -727,7 +727,7 @@ int main(void) {
             acr_gen1_world_mirror=0;
         }
         acr_gen1_ac_def def = make_def(&g);
-        const acr_gen1_input fwd = { 1, 0, 0, 0, 0, 0, 0 };
+        const acr_gen1_input fwd = { .move = 1 };
         acr_gen1_ac ac;
         /* Walking into the wall stops 100 short of it (the box's half width). */
         acr_gen1_ac_spawn(&ac, &def, 0, 0, 3072);
@@ -784,7 +784,7 @@ int main(void) {
             EXPECT(acr_gen1_battle_result(&b, 0) == 0 && acr_gen1_battle_out_of_area(&b, 0) == 0);
             int warned = 0, t = 0;
             for (; t < 400 && !acr_gen1_battle_result(&b, 0); ++t) {
-                acr_gen1_input in[2] = { { 1, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 } };
+                acr_gen1_input in[2] = { { .move = 1 }, { 0 } };
                 acr_gen1_actions act[2];
                 memset(act, 0, sizeof act);
                 acr_gen1_battle_step(&b, in, act);
@@ -910,7 +910,7 @@ int main(void) {
             acr_gen1_ac ac;
             acr_gen1_ac_spawn(&ac, &def, -5000 * 64, 0, 3072);   /* facing -x, outward */
             ac.y = ac.py = ac.sy = -662 * 64;
-            const acr_gen1_input fwd = { 1, 0, 0, 0, 0, 0, 0 };
+            const acr_gen1_input fwd = { .move = 1 };
             for (int t = 0; t < 300; ++t) acr_gen1_ac_step(&ac, &def, fwd);
             printf("green silo: walking out stops at x %d, y %d\n", ac.x / 64, ac.y / 64);
             EXPECT(ac.x / 64 > -6800 && ac.x / 64 < -6000 && ac.state != ACR_GEN1_AIR);
@@ -926,7 +926,7 @@ int main(void) {
                 EXPECT(sqrt_i(x * x + z * z) < 6300);   /* the foot's inner face is at about 6,350 */
             }
             /* Rising hits the roof (6,750 up). */
-            const acr_gen1_input up = { 0, 0, 0, 1, 0, 0, 0 };
+            const acr_gen1_input up = { .boost = 1 };
             acr_gen1_ac_spawn(&ac, &def, 0, 0, 0);
             ac.y = ac.py = ac.sy = -662 * 64;
             int32_t top = 0;
@@ -1034,7 +1034,7 @@ int main(void) {
                 acr_gen1_ac_set_yaw(&b.f[0].ac, (uint16_t)((start[0][3] + 2048) & 4095));
                 int warned = 0, tk = 0;
                 for (; tk < 2000 && !acr_gen1_battle_result(&b, 0); ++tk) {
-                    acr_gen1_input in[2] = { { 1, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 } };
+                    acr_gen1_input in[2] = { { .move = 1 }, { 0 } };
                     acr_gen1_actions act[2];
                     memset(act, 0, sizeof act);
                     acr_gen1_battle_step(&b, in, act);

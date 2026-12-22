@@ -41,6 +41,17 @@ void ui_footer(float hud_w, const char *hint, const char *message) {
         acr_hud_text_size(hud_w * 0.5f - (float)SDL_strlen(hint) * 3.5f, 462, hint, 7, 0xc9, 0xc2, 0xb2, 255);
 }
 
+void ui_nest_frame(float x,float y,float w,float h,int selected) {
+    acr_hud_rect(x,y,w,h,56,65,121,255,1);
+    acr_hud_rect(x+1,y+1,w-2,h-2,113,128,191,255,0);
+    acr_hud_rect(x+2,y+2,w-4,h-4,10,10,14,255,1);
+    if (selected) {
+        const uint8_t top[]={110,44,9,255}, bottom[]={243,141,30,255};
+        hs_quad(x+4,y+4,w-8,h-8,top,bottom);
+        acr_hud_rect(x+4,y+h-5,w-8,1,255,195,76,255,1);
+    }
+}
+
 void ui_panel(float x, float y, float w, float h) {
     acr_hud_rect(x, y, w, h, 170, 185, 195, 40, 1);
     acr_hud_rect(x, y, w, h, 0x8d, 0x9a, 0xa3, 255, 0);

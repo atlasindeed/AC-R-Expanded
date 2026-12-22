@@ -1,4 +1,19 @@
+<div align="center">
+
+<img src="docs/media/acrg-banner.svg" alt="Project AC:R Expanded — ACRGU native mech combat engine" width="900">
+
 # Project AC:R Expanded
+
+**Native mech combat. First-generation heritage. Original game development.**
+
+[![Baseline](https://img.shields.io/badge/baseline-M91CB-385c80)](docs/game4/M91CB.md)
+[![Replay rules](https://img.shields.io/badge/replay_rules-59-385c80)](#engine-and-development-status)
+[![Language](https://img.shields.io/badge/language-C%2FC%2B%2B-385c80)](CMakeLists.txt)
+[![SDL](https://img.shields.io/badge/SDL-3.2.30-385c80)](#build-and-quick-start)
+[![Status](https://img.shields.io/badge/status-active_development-a64239)](docs/DEVELOPMENT-LOG.md)
+[![Public desktop CI](https://github.com/atlasindeed/AC-R-Expanded/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/atlasindeed/AC-R-Expanded/actions/workflows/build.yml)
+
+</div>
 
 **A personal, native C rebuild of first-generation Armored Core for PC, with modern controls, AI pilots and a focus on single-player missions and Arena battles.**
 
@@ -6,12 +21,7 @@ I’m starting with *Armored Core: Master of Arena* (MoA) and working toward pla
 
 **To play**, build the desktop app and import compatible data from your own disc. Disc images and local imports are excluded. **To explore without a disc**, try the [combat experiments](docs/review/README.md), including why a cannon with zero direct hits still dealt damage.
 
-[Build and quick start](#build-and-quick-start) · [What works](#core-features) · [Project terms](#a-personal-project) · [Credits](#credits-and-provenance)
-
-<p align="center">
-  <img src="docs/media/nest-hub.png" width="480" alt="The Raven’s Nest menu with Garage selected at the front of the rotating icon ring">
-  <br><em>Raven’s Nest in the desktop engine, captured offscreen.</em>
-</p>
+[Screenshots](#ravens-nest) · [Build and quick start](#build-and-quick-start) · [What works](#core-features) · [Project terms](#a-personal-project) · [Credits](#credits-and-provenance)
 
 ## A personal project
 
@@ -20,6 +30,18 @@ I work on AC:R Expanded in my own time. I share snapshots here so people can fol
 If I use your work, I’ll do my best to credit you accurately. I can’t promise a reply, payment, acceptance, ongoing support, or a public release. Please read [Before you contribute](CONTRIBUTING.md) first. If that arrangement doesn’t work for you, it’s completely fine to sit this one out.
 
 Please don’t redistribute the project without permission. Public visibility grants no additional redistribution rights beyond those already provided by applicable licenses, law, or GitHub’s terms.
+
+## Raven’s Nest
+
+The selected tile tilts upright at the front of the ring. Choose a section and its icon moves to the upper left before the submenu opens.
+
+| [![Carousel with Garage selected](docs/media/nest-hub.png)](docs/media/nest-hub.png) | [![Garage with Assembly highlighted and preview on the right](docs/media/nest-garage.png)](docs/media/nest-garage.png) |
+| --- | --- |
+| **Hub** · Rotate through the available sections. | **Garage** · Inspect the build alongside the menu. |
+| [![Ranked Arena roster in Reference Only mode](docs/media/nest-arena.png)](docs/media/nest-arena.png) | [![Loading card with a violet bar expanding from the center](docs/media/nest-loading.png)](docs/media/nest-loading.png) |
+| **Arena** · Browse ranked pilots before qualifying. | **Loading** · The bar expands from the center toward both edges. |
+
+Captured offscreen in the Linux desktop renderer without a disc import. The Garage shows placeholder geometry and the Arena uses sample pilots. Select an image for the full frame.
 
 ## Engine and development status
 
@@ -68,7 +90,7 @@ flowchart TD
 | --- | --- |
 | Native combat and AI | Implemented; automated combat, movement, targeting, and deterministic simulation tests. Modern controls and expert-pilot acquisition/evasion are active development areas. |
 | Garage and loadouts | Raven’s Nest carousel with a hangar fallback, local assembly, equipment fitting, paint and save/build management. Up to 40 stored builds. |
-| Arena and Rogue Arena | Local imported-roster ladder and rogue-run framework present; imported campaign progression and duel benchmarks have been tested. Full human-play acceptance and every opponent/mode are not established. The first-generation ranking-only reference is not a playable arena. |
+| Arena and Rogue Arena | MoA ranked profiles open in Reference Only mode until sub-arena qualification. The original story gate for unranked challenges remains under review. The engine includes a local ladder and rogue runs. Imported campaign progression and duel benchmarks have been tested. Full human-play acceptance and every opponent/mode are not established. The first-generation ranking-only reference is not a playable arena. |
 | Campaign and missions | Legacy mission engine, locally imported mission records and scripted progression, plus authored mission tools. Individual mission coverage varies; complete trilogy parity and autonomous end-to-end clears are not claimed. |
 | Game IV | Separate, persistent career fixture and transaction rules, authoring/check tools and proving-ground combat. Original standalone campaign, assets and complete independent startup are still in development. |
 | Controls | Classic, Dual Analog, Modern and keyboard/mouse code paths. Modern is currently an offline mode; online uses Dual Analog. Physical-controller testing of M91L remains pending. |
@@ -81,7 +103,7 @@ For detailed evidence and remaining gaps see the [README claim audit](docs/READM
 
 | Platform | Validation |
 | --- | --- |
-| Windows desktop | Earlier CI build passed. Current build and physical controllers need verification |
+| Windows desktop | See the [public desktop checks](https://github.com/atlasindeed/AC-R-Expanded/actions/workflows/build.yml) for build status. Physical controllers remain unverified. |
 | Linux desktop | 96/96 local tests passed |
 | Linux headless | 81/81 local tests passed |
 | Android | Source retained; outside current CI |

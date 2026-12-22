@@ -11,6 +11,6 @@ int main(void) {
     CHECK(acr_control_profile_next(1) == 2);
     CHECK(acr_control_profile_next(2) == 0);
     for (int p = 0; p < 3; ++p) for (int net = 0; net < 2; ++net) for (int ai = 0; ai < 2; ++ai)
-        CHECK(acr_control_profile_effective(p, net, ai) == (p == 2 && (net || ai) ? 1 : p));
+        CHECK(acr_control_profile_effective(p, net, ai) == (acr_control_profile)(p == 2 && (net || ai) ? 1 : p));
     return 0;
 }

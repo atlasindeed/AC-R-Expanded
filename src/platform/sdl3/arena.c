@@ -942,10 +942,23 @@ static int all_open(void) {
     return u && *u && *u != '0';
 }
 
+static int nest_moa(void) {
+    const char *setting = SDL_getenv("ACR_NEST_HUB");
+    return A.v.arena == ACR_GEN1_ARENA_MOA && (!setting || SDL_strcmp(setting, "0"));
+}
+
+/* The main ladder can be inspected while the sub-arena gate is closed.
+ * Never infer a lock from an incomplete build or the selected pilot. */
+static int reference_page(void) {
+    return A.v.arena == ACR_GEN1_ARENA_MOA && !A.v.page &&
+           !all_open() && !acr_gen1_arena_sub_done(&A.s);
+}
+
 /* Campaign ladder gates are active in normal play. MoA remains independent
  * of PP data; sub-arena progress and the Ex Arena gates use the core rules.
  * Keep the explicit debug unlock and existing rematch behavior. */
 static acr_gen1_arena_why why_at(int rank) {
+    if (reference_page()) return ACR_GEN1_ARENA_SUB_FIRST;
     if (is_comm(A.v.arena)) {   /* open challenges, any order, rematches any time */
         if (rank < 1 || rank > A.comm.count) return ACR_GEN1_ARENA_REFERENCE;
         return build_fail() ? ACR_GEN1_ARENA_INCOMPLETE : ACR_GEN1_ARENA_OK;
@@ -1512,7 +1525,7 @@ static acr_gen1_arena_why row_open(int row) {
     /* MoA is independently playable even when PP data is installed. */
     if (row == ROW_MOA || row == ROW_MOA_SUB) {
         if (!places_of(ACR_GEN1_ARENA_MOA)) return ACR_GEN1_ARENA_NO_DATA;
-        if (!all_open() && row == ROW_MOA && !moa_ranked_open()) return ACR_GEN1_ARENA_SUB_FIRST;
+        /* Browsing is allowed. why_at still enforces challenge eligibility. */
         return ACR_GEN1_ARENA_OK;
     }
     return why;
@@ -1633,6 +1646,7 @@ static arena_command input(garage_action a) {
         if (a != GA_OK) { A.v.snd = -3; return AC_NONE; }
         const int rank = cursor_rank();
         const acr_gen1_arena_why why = why_at(rank);
+        if (reference_page()) { say("REFERENCE ONLY. COMPLETE THE SUB-ARENA FIRST."); return AC_NONE; }
         if (!fightable(rank)) { A.v.snd = -3; return AC_NONE; }   /* not available yet: nothing happens */
         if (why != ACR_GEN1_ARENA_OK) { say(acr_gen1_arena_why_text(why)); return AC_NONE; }
         if (A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] */
@@ -1838,6 +1852,7 @@ static void draw_pick(float hud_w) {
                 text_right(x + w - 120, y, line, open ? 220 : 120, open ? 230 : 135, open ? 235 : 145);
             }
             const char *st = why == ACR_GEN1_ARENA_NO_DATA ? "NO DATA" : !open ? "LOCKED"
+                           : i == ROW_MOA && !all_open() && !moa_ranked_open() ? "REFERENCE ONLY"
                            : sub_done ? "CLEARED" : i == ROW_MOA_SUB ? "OPEN" : me == 1 ? "CHAMPION" : "OPEN";
             if (open) text_right(x + w, y, st, GOOD); else text_right(x + w, y, st, DIM);
         } else {
@@ -1908,41 +1923,49 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
     char title[64];
     const int me = my_rank(A.v.arena);
     ladder_title(title, sizeof title);
-    header(hud_w, title);
+    const int nest = nest_moa();
+    if (nest) {
+        g_ui_w = hud_w;
+        garage_draw_arena_header(hud_w, A.v.page);
+        if (reference_page()) txt_right(hud_w/2+266, 59, "REFERENCE ONLY", 15, 224,106,108);
+    } else header(hud_w, title);
     int rows[ROWS_MAX];
     const int count = page_rows(rows);
-    const float lw = hud_w - 48 < 600 ? hud_w - 48 : 600, lx = hud_w * 0.5f - lw * 0.5f, rowh = 48, top = 76;
+    const float lw = nest ? 532 : hud_w - 48 < 600 ? hud_w - 48 : 600, lx = hud_w * 0.5f - lw * 0.5f, rowh = nest ? 43 : 48, top = nest ? 127 : 76;
+    const float labels = nest ? 105 : 54, size = nest ? 19 : TXT_L;
     /* MoA SUB-ARENA and the Community Arena are unranked: no rank numbers. */
     const int unranked = (A.v.arena == ACR_GEN1_ARENA_MOA && A.v.page == 1) || is_comm(A.v.arena);
     const int comm = is_comm(A.v.arena);
-    if (!unranked || comm) txt(lx + 8, 54, "RANK", TXT_S, DIM);
-    txt(lx + 96, 54, "PILOT", TXT_S, DIM);
-    if (comm) txt(lx + 224, 54, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
-    txt_right(lx + lw - 8, 54, "CHALLENGE", TXT_S, DIM);
+    if (nest || !unranked || comm) txt(lx + 8, labels, "RANK", TXT_S, DIM);
+    txt(lx + 96, labels, "PILOT", TXT_S, DIM);
+    if (comm) txt(lx + 224, labels, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
+    txt_right(lx + lw - 8, labels, "CHALLENGE", TXT_S, DIM);
     for (int i = 0; i < LADDER_ROWS && A.v.ltop + i < count; ++i) {
         const int rank = rows[A.v.ltop + i];
-        const float y = top + rowh * (float)i, ty = y + (rowh - 6 - TXT_L) * 0.5f;
+        const float y = top + rowh * (float)i, ty = y + (rowh - (nest ? 0 : 6) - size) * 0.5f;
         const int sel = A.v.ltop + i == A.v.lcur;
-        panel(lx, y, lw, rowh - 6);
-        if (sel) ui_select(lx + 3, y + 3, lw - 6, rowh - 12);   /* fills the row (row_bar is for 8-unit text) */
+        if (nest) ui_nest_frame(lx,y,lw,rowh,sel);
+        else panel(lx, y, lw, rowh - 6);
+        if (sel && !nest) ui_select(lx + 3, y + 3, lw - 6, rowh - 12);   /* fills the row (row_bar is for 8-unit text) */
         char line[64];
         if (!unranked) {
             SDL_snprintf(line, sizeof line, "%d", rank);
-            txt_right(lx + 72, ty, line, TXT_L, WHITE);
-        } else if (comm) {   /* the community rankings' place (docs/RANKINGS.md); NEW until ranked */
+            txt_right(lx + 72, ty, line, size, WHITE);
+        } else if (nest) txt_right(lx+72,ty,"--",size,WHITE);
+        else if (comm) {   /* the community rankings' place (docs/RANKINGS.md); NEW until ranked */
             const int cr = rank >= 1 && rank <= A.comm.count ? A.comm.e[rank - 1].rank : 0;
-            if (cr) { SDL_snprintf(line, sizeof line, "%d", cr); txt_right(lx + 72, ty, line, TXT_L, WHITE); }
+            if (cr) { SDL_snprintf(line, sizeof line, "%d", cr); txt_right(lx + 72, ty, line, size, WHITE); }
             else txt_right(lx + 72, ty, "NEW", TXT_S, DIM);
         }
         char name[64];
         rank_pilot(rank, name, sizeof name);
         SDL_snprintf(line, sizeof line, "%.16s", name);
         const int can = rank != me && fightable(rank) && why_at(rank) == ACR_GEN1_ARENA_OK;
-        if (rank == me) txt(lx + 96, ty, line, TXT_L, GOOD);
-        else if (can) txt(lx + 96, ty, line, TXT_L, HILITE);
-        else txt(lx + 96, ty, line, TXT_L, WHITE);
-        if (is_comm(A.v.arena) && comm_beaten(rank)) txt_right(lx + lw - 16, ty, "WON", TXT_L, GOOD);   /* beaten: a rematch now */
-        else if (can) txt_right(lx + lw - 16, ty, "CLG", TXT_L, HILITE);
+        if (rank == me) txt(lx + 96, ty, line, size, GOOD);
+        else if (can) txt(lx + 96, ty, line, size, HILITE);
+        else txt(lx + 96, ty, line, size, WHITE);
+        if (is_comm(A.v.arena) && comm_beaten(rank)) txt_right(lx + lw - 16, ty, "WON", size, GOOD);   /* beaten: a rematch now */
+        else if (can) txt_right(lx + lw - 16, ty, "CLG", size, HILITE);
     }
     if (count > LADDER_ROWS) {   /* scroll marks */
         if (A.v.ltop > 0) txt(lx + lw + 4, top + 12, "^", TXT_S, HILITE);
@@ -1981,7 +2004,11 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     char title[64], line[96];
     const int me = my_rank(A.v.arena);
     ladder_title(title, sizeof title);
-    header(hud_w, title);
+    const int nest = nest_moa();
+    if (nest) {
+        g_ui_w = hud_w;
+        garage_draw_arena_header(hud_w, A.v.page);
+    } else header(hud_w, title);
     const int rank = cursor_rank();
     const int unranked = (A.v.arena == ACR_GEN1_ARENA_MOA && A.v.page == 1) || is_comm(A.v.arena);
     const acr_gen1_rogue_foe *f = foe_at(rank);
@@ -1989,33 +2016,48 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     const float W = hud_w - 32 < 608 ? hud_w - 32 : 608, x0 = hud_w * 0.5f - W * 0.5f;
     const float lw = W * 0.50f, px = x0 + lw + 8, pw = W - lw - 8;
     /* RANK (+ Human PLUS on the right) */
-    panel(x0, 50, lw, 52);
-    txt(x0 + 12, 50 + 18, "RANK", TXT_S, DIM);
+    const float ry = nest ? 108 : 50;
+    if (nest) ui_nest_frame(x0,ry,lw,54,0);
+    else panel(x0, 50, lw, 52);
+    txt(x0 + 12, ry + 18, "RANK", TXT_S, DIM);
     if (is_comm(A.v.arena) && rank >= 1 && rank <= A.comm.count && A.comm.e[rank - 1].rank) {
         /* the community rankings: place, then its record (won-lost-drawn) */
         const acr_gen1_community_entry *ce = &A.comm.e[rank - 1];
         SDL_snprintf(line, sizeof line, "%d", ce->rank);
-        txt(x0 + 88, 50 + 14, line, TXT_L, WHITE);
+        txt(x0 + 88, ry + 14, line, TXT_L, WHITE);
         SDL_snprintf(line, sizeof line, "%u-%u-%u", (unsigned)ce->wins, (unsigned)ce->losses, (unsigned)ce->draws);
-        txt_right(x0 + lw - 12, 50 + 18, line, TXT_S, DIM);
-    } else if (is_comm(A.v.arena)) txt(x0 + 88, 50 + 14, "NEW", TXT_L, WHITE);
-    else if (unranked) txt(x0 + 88, 50 + 14, "-", TXT_L, WHITE);
-    else { SDL_snprintf(line, sizeof line, "%d", rank); txt(x0 + 88, 50 + 14, line, TXT_L, WHITE); }
+        txt_right(x0 + lw - 12, ry + 18, line, TXT_S, DIM);
+    } else if (is_comm(A.v.arena)) txt(x0 + 88, ry + 14, "NEW", TXT_L, WHITE);
+    else if (unranked) txt(x0 + 88, ry + 14, nest ? "--" : "-", TXT_L, WHITE);
+    else { SDL_snprintf(line, sizeof line, "%d", rank); txt(x0 + 88, ry + 14, line, TXT_L, WHITE); }
     /* PILOT / AC */
-    panel(x0, 110, lw, 190);
+    if (nest) ui_nest_frame(x0,162,lw,138,0);
+    else panel(x0, 110, lw, 190);
     {
         const char *pil = mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?");
         const char *acn = mine ? A.h->ac_name : (f ? f->ac : "?");
-        const int fit = (int)((lw - 24) / TXT_L);
-        txt(x0 + 12, 110 + 30, "PILOT", TXT_S, DIM);
-        SDL_snprintf(line, sizeof line, "%.*s", fit, pil);
-        txt(x0 + 12, 110 + 52, line, TXT_L, HILITE);
-        txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
-        SDL_snprintf(line, sizeof line, "%.*s", fit, acn);
-        txt(x0 + 12, 110 + 128, line, TXT_L, WHITE);
+        if (nest) {
+            const char *names[] = {pil,acn};
+            for (int i=0;i<2;++i) {
+                float y=191+i*53;
+                size_t len=SDL_strlen(names[i]);
+                float size=len>10 ? (lw-112)/(float)len : 19;
+                txt(x0+12,y+2,i ? "AC" : "PILOT",14,DIM);
+                txt(x0+100,y,names[i],size,WHITE);
+            }
+        } else {
+            const int fit = (int)((lw - 24) / TXT_L);
+            txt(x0 + 12, 110 + 30, "PILOT", TXT_S, DIM);
+            SDL_snprintf(line, sizeof line, "%.*s", fit, pil);
+            txt(x0 + 12, 110 + 52, line, TXT_L, HILITE);
+            txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
+            SDL_snprintf(line, sizeof line, "%.*s", fit, acn);
+            txt(x0 + 12, 110 + 128, line, TXT_L, WHITE);
+        }
     }
     /* the AC */
-    panel(px, 50, pw, 250);
+    if (nest) ui_nest_frame(px,50,pw,250,0);
+    else panel(px, 50, pw, 250);
     if (mine || f) {
         int parts[SLOT_COUNT];
         for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = mine ? A.h->fitted[s] : f->parts[s];
@@ -2030,7 +2072,8 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     }
     /* emblem + profile text */
     const float by = 308, bh = 116;   /* 4 lines (owner: shorter, 2026-11-29) */
-    panel(x0, by, W, bh);
+    if (nest) ui_nest_frame(x0,by,W,bh,0);
+    else panel(x0, by, W, bh);
     const uint32_t em = mine ? 0
                       : is_comm(A.v.arena) ? (rank >= 1 && rank <= A.comm.count ? emblem_texture(A.comm.e[rank - 1].b.emblem) : 0)
                       : vs_emblem(A.import_dir, A.v.arena, acr_gen1_arena_holder(&A.s, A.v.arena, rank));
@@ -2043,7 +2086,8 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     message(hud_w, elapsed_ms);
     /* what A does, in the footer */
     const char *hint = "UP/DOWN: PILOT   B: LIST";
-    if (!mine && f && fightable(rank)) {
+    if (reference_page()) hint = "REFERENCE ONLY   UP/DOWN: PILOT   B: LIST";
+    else if (!mine && f && fightable(rank)) {
         const acr_gen1_arena_why why = why_at(rank);
         if (why != ACR_GEN1_ARENA_OK) hint = acr_gen1_arena_why_text(why);
         else if (is_rematch(A.v.arena, rank)) hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: REMATCH   B: LIST   Y: REPORT"

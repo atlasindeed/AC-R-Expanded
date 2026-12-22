@@ -61,7 +61,7 @@ static void setup(void) {
         w[1].box_w = 200; w[1].box_h = 200; w[1].inner_w = 160; w[1].inner_h = 160;
         w[1].interval = 10; w[1].lock_value = 128; w[1].lock_ticks = 16; w[1].max_locks = 4;
         w[1].volley_a = 1; w[1].ignition = 1;
-        w[1].flight = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0 };
+        w[1].flight = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0, 0 };
         w[2].kind = ACR_GEN1_BLADE; strcpy(w[2].name, "LS-2001");
         w[2].attack = 738; w[2].energy = 1; w[2].range = ACR_GEN1_BLADE_REACH; w[2].charge_drain = 2050;
         f->weapons = 3;

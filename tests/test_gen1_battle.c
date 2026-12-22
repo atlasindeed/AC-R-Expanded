@@ -86,9 +86,9 @@ int main(void) {
     def.stats.thrust = 32; def.stats.thrust_80 = 25; def.stats.thrust_120 = 38;
     def.stats.turn_accel = 22; def.stats.turn_speed = 41;
     acr_gen1_motion_from_stats(&def.stats, &def.motion);
-    const acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0, 0, 0, 0 } };
-    const acr_gen1_actions idle[2] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
-    const acr_gen1_actions swing[2] = { { 0, 0, 1, 0 }, { 0, 0, 0, 0 } };
+    const acr_gen1_actions fire[2] = { { .fire = 1 }, { 0 } };
+    const acr_gen1_actions idle[2] = { { 0 }, { 0 } };
+    const acr_gen1_actions swing[2] = { { .blade = 1 }, { 0 } };
 
     /* Two ACs 3,000 apart, facing each other: the rifle locks, then hits. */
     static acr_gen1_battle b;
@@ -309,7 +309,7 @@ int main(void) {
         me->weapons = 2;
         me->weapon[0] = rifle(); me->ammo[0] = 200;
         me->weapon[1] = blade();
-        const acr_gen1_actions cycle[2] = { { 0, 1, 0, 0 }, { 0, 0, 0, 0 } };
+        const acr_gen1_actions cycle[2] = { { .next_weapon = 1 }, { 0 } };
         acr_gen1_battle_step(&bb, none, cycle);
         EXPECT(me->current == 0);                       /* only the gun to cycle to */
         /* Empty weapons: skipped by the switch; one that runs dry stays
@@ -381,7 +381,7 @@ int main(void) {
         {
             static const acr_gen1_root_key rj[] = { { 5, 0, 0, -374 }, { 7, 0, 0, -749 }, { 8, 0, 0, -1124 },
                                                     { 10, 0, 0, -1499 }, { 26, 0, 0, -1595 } };
-            static const acr_gen1_root_track rjt = { 26, 5, rj };
+            static const acr_gen1_root_track rjt = { 26, 5, rj, 0, 0 };
             const acr_gen1_root_track *was = def.anim[ACR_GEN1_SHOW_SWING];
             def.anim[ACR_GEN1_SHOW_SWING] = &rjt;
             acr_gen1_ac_spawn(&me->ac, &def, 0, 0, 0);
@@ -446,7 +446,7 @@ int main(void) {
         steady_def = def;
         steady_def.stats.stability = 38;
         me->def = bb.f[1].def = &steady_def;
-        const acr_gen1_actions both[2] = { { 0, 0, 1, 0 }, { 0, 0, 1, 0 } };
+        const acr_gen1_actions both[2] = { { .blade = 1 }, { .blade = 1 } };
         acr_gen1_battle_step(&bb, none, both);
         EXPECT(me->swing > 0 && bb.f[1].swing > 0);
         for (int k = 0; k < 60; ++k) acr_gen1_battle_step(&bb, none, idle);
@@ -519,7 +519,7 @@ int main(void) {
         acr_gen1_fighter *me = &sb.f[0];
         me->weapons = 2; me->weapon[0] = rifle(); me->weapon[1] = rifle();
         me->ammo[0] = me->ammo[1] = 200;
-        const acr_gen1_actions next[2] = { { 0, 1, 0, 0 }, { 0, 0, 0, 0 } };
+        const acr_gen1_actions next[2] = { { .next_weapon = 1 }, { 0 } };
         acr_gen1_battle_step(&sb, none, fire);
         EXPECT(me->cooldown > 0);
         acr_gen1_battle_step(&sb, none, next);
@@ -546,7 +546,7 @@ int main(void) {
         me->weapon[0].interval = 30; me->weapon[0].hold = 2;
         me->weapon[1].hold = 0;
         me->ammo[0] = me->ammo[1] = 200;
-        const acr_gen1_actions next[2] = {{0,1,0,0},{0}};
+        const acr_gen1_actions next[2] = {{ .next_weapon = 1 },{ 0 }};
         acr_gen1_battle_step(&sb, none, fire);
         EXPECT(me->ammo[0] == 199 && me->cooldown == 31);
         acr_gen1_battle_step(&sb, none, next);
@@ -621,7 +621,7 @@ int main(void) {
             acr_gen1_battle_step(&tap, none, fire); /* no native tick */
             EXPECT(me->volley_ticks == 0);
             if (mode == 6) me->ap = 0;
-            const acr_gen1_actions next[2] = { { 0, 1, 0, 0 }, { 0 } };
+            const acr_gen1_actions next[2] = { { .next_weapon = 1 }, { 0 } };
             acr_gen1_battle_step(&tap, none, mode == 2 ? next : idle);
             acr_gen1_battle_step(&tap, none, idle); /* first native tick */
             EXPECT(me->volley_ticks == (mode == 1 ? 4 : 0));
@@ -794,8 +794,8 @@ int main(void) {
             acr_gen1_shot *m = &ib.shot[0];
             memset(m, 0, sizeof *m);
             m->active = 1; m->missile = 1; m->owner = 0; m->target = 1; m->serial = 1;
-            m->flight = (acr_gen1_flight){ 50, 600, 80, 350, 110, 1024, 0 };
-            m->ignition = 500;
+            m->flight = (acr_gen1_flight){ 50, 600, 80, 350, 110, 1024, 0, 0 };
+            m->ignition = UINT8_MAX;   /* keep the motor off for the interception check */
             /* 3,000 toward player 1's foe and 1,730 up from its interceptor point (30 degrees) */
             const int64_t dx = ib.f[0].ac.x - ib.f[1].ac.x, dz = ib.f[0].ac.z - ib.f[1].ac.z;
             const int64_t len = (int64_t)sqrt((double)(dx / 64) * (dx / 64) + (double)(dz / 64) * (dz / 64));
@@ -833,7 +833,7 @@ int main(void) {
         cb.f[0].weapons = 1;
         cb.f[0].ammo[0] = 200;
         acr_gen1_ac_set_yaw(&cb.f[0].ac, 60);              /* target 60 to the left (bearing -60) */
-        acr_gen1_actions none_act[2] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+        acr_gen1_actions none_act[2] = { { 0 }, { 0 } };
         acr_gen1_battle_step(&cb, none, none_act);
         EXPECT(cb.f[0].cam_yaw == -20 && cb.f[0].cam_yaw_prev == 0);
         for (int t = 0; t < 5; ++t) acr_gen1_battle_step(&cb, none, none_act);
@@ -1243,7 +1243,7 @@ int main(void) {
             acr_gen1_battle_step(&mb, side, na);
             EXPECT(mb.f[0].used.strafe == 1 && mb.f[0].used.turn == 0);
             EXPECT(mb.f[0].ac.yaw == 0 && mb.f[0].look_yaw == 0);
-            acr_gen1_actions hold[2] = {{1},{0}};
+            acr_gen1_actions hold[2] = {{ .fire = 1 },{ 0 }};
             acr_gen1_ac_set_yaw(&mb.f[0].ac, 1024);
             acr_gen1_battle_step(&mb, side, hold);
             EXPECT(mb.f[0].ac.yaw != 0 && abs((int)mb.f[0].ac.yaw-1024) <= tm);
@@ -1254,7 +1254,7 @@ int main(void) {
         mb.f[0].weapon[0].straight = 1; mb.f[0].weapon[0].box_w = mb.f[0].weapon[0].box_h = 0;
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) mb.shot[k].active = 0;
         mb.f[0].cooldown = mb.f[0].hold_left = 0;
-        acr_gen1_actions shoot[2] = { { 1 }, { 0 } };
+        acr_gen1_actions shoot[2] = { { .fire = 1 }, { 0 } };
         acr_gen1_battle_step(&mb, none, shoot);
         EXPECT(mb.f[0].hard_lock && mb.f[0].cooldown == 5 * ACR_GEN1_MODERN_ROCKET_ROF_PCT / 100 + 1);
         {
@@ -1276,7 +1276,7 @@ int main(void) {
             mb.f[0].weapon[0] = rifle(); mb.f[0].weapon[0].interval = 1; mb.f[0].weapon[0].hold = 0; mb.f[0].ammo[0] = 200;
             mb.f[0].hard_lock = 0; mb.f[0].bloom = 0; mb.f[0].cooldown = mb.f[0].hold_left = 0;
             acr_gen1_ac_set_yaw(&mb.f[0].ac, 0); mb.f[0].look_yaw = 0;
-            acr_gen1_actions mg[2] = { { 1 }, { 0 } };
+            acr_gen1_actions mg[2] = { { .fire = 1 }, { 0 } };
             int32_t lo = 4096, hi = -4096;
             for (int k = 0; k < 40; ++k) {
                 for (int q = 0; q < ACR_GEN1_MAX_SHOTS; ++q) mb.shot[q].active = 0;
@@ -1340,7 +1340,7 @@ int main(void) {
         int steps_left = 0;
         while (bb.f[0].swing && steps_left < 100) { acr_gen1_battle_step(&bb, none, na); ++steps_left; }
         EXPECT(!bb.f[0].swing && bb.f[0].recover_ms > 200);
-        const acr_gen1_input fwd_in[2] = { { 1, 0, 0, 0, 0, 0, 0, 0, 0 }, { 0 } };
+        const acr_gen1_input fwd_in[2] = { { .move = 1 }, { 0 } };
         const int32_t z0 = bb.f[0].ac.z;
         acr_gen1_battle_step(&bb, fwd_in, sw);                       /* held still, no new swing */
         EXPECT(bb.f[0].ac.z == z0 && !bb.f[0].swing);
@@ -1360,7 +1360,7 @@ int main(void) {
      * AC standing beside the blast takes only the splash, shooter included. */
     {
         static acr_gen1_battle sb;
-        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } }, na3[2] = { { 0 }, { 0 } };
+        acr_gen1_actions fire[2] = { { .fire = 1 }, { 0 } }, na3[2] = { { 0 }, { 0 } };
         const acr_gen1_input none3[2] = { { 0 }, { 0 } };
         setup(&sb, 600);
         sb.f[0].weapons = 1; sb.f[0].weapon[0] = rifle(); sb.f[0].ammo[0] = 200;
@@ -1388,7 +1388,7 @@ int main(void) {
      * at all while the bar is locked (forced charging). */
     {
         static acr_gen1_battle eb;
-        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } }, na_d[2] = { { 0 }, { 0 } };
+        acr_gen1_actions fire[2] = { { .fire = 1 }, { 0 } }, na_d[2] = { { 0 }, { 0 } };
         const acr_gen1_input none3[2] = { { 0 }, { 0 } };
         setup(&eb, 3000);
         eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
@@ -1602,7 +1602,7 @@ int main(void) {
      * the blast's attack counts once (no contact hit on top). */
     {
         static acr_gen1_battle tb;
-        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } }, na3[2] = { { 0 }, { 0 } };
+        acr_gen1_actions fire[2] = { { .fire = 1 }, { 0 } }, na3[2] = { { 0 }, { 0 } };
         const acr_gen1_input none3[2] = { { 0 }, { 0 } };
         setup(&tb, 1500);
         tb.f[0].weapons = 1; tb.f[0].weapon[0] = rifle(); tb.f[0].ammo[0] = 1;
@@ -1759,7 +1759,7 @@ int main(void) {
         static acr_gen1_battle vb;
         setup(&vb, 4000);
         acr_gen1_weapon vm = small_missile();
-        vm.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 4 };
+        vm.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 4, 0 };
         vm.ignition = 20;
         vb.f[0].weapons = 1; vb.f[0].weapon[0] = vm; vb.f[0].ammo[0] = 40;
         int k = 0;
@@ -1782,8 +1782,8 @@ int main(void) {
         static acr_gen1_battle sb;
         setup(&sb, 4000);
         acr_gen1_weapon sm = small_missile();
-        sm.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 3 };
-        sm.split = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0 };
+        sm.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 3, 0 };
+        sm.split = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0, 0 };
         sm.ignition = 4;
         sb.f[0].weapons = 1; sb.f[0].weapon[0] = sm; sb.f[0].ammo[0] = 40;
         int k = 0;
@@ -1815,7 +1815,7 @@ int main(void) {
         setup(&mb, 3000);
         acr_gen1_weapon mw = small_missile();
         mw.attack = 9830; mw.impact = 64; mw.max_locks = 1;
-        if (kind == 5) mw.flight = (acr_gen1_flight){ 180, 200, 30, 100, 50, 1024, 5 };
+        if (kind == 5) mw.flight = (acr_gen1_flight){ 180, 200, 30, 100, 50, 1024, 5, 0 };
         mb.f[0].weapons = 1; mb.f[0].weapon[0] = mw; mb.f[0].ammo[0] = 1;
         int rec = -1, t = 0;
         while (t++ < 400 && mb.f[1].ap == 8384) {
@@ -1840,7 +1840,7 @@ int main(void) {
      * its plain hit, no blast (MoA 0x8008D68C). */
     {
         static acr_gen1_battle xb;
-        acr_gen1_actions fire2[2] = { { 1, 0, 0, 0 }, { 0 } }, na4[2] = { { 0 }, { 0 } };
+        acr_gen1_actions fire2[2] = { { .fire = 1 }, { 0 } }, na4[2] = { { 0 }, { 0 } };
         const acr_gen1_input none4[2] = { { 0 }, { 0 } };
         setup(&xb, 1500);
         xb.f[0].weapons = 1; xb.f[0].weapon[0] = rifle(); xb.f[0].ammo[0] = 1;

@@ -39,7 +39,7 @@ static acr_gen1_weapon small_missile(void) {
     w.box_w = 200; w.box_h = 200; w.inner_w = 160; w.inner_h = 160;
     w.interval = 10; w.lock_value = 128; w.lock_ticks = (256 - 128) / 8; w.max_locks = 4;
     w.volley_a = 1; w.ignition = 1;
-    w.flight = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0 };
+    w.flight = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0, 0 };
     return w;
 }
 
@@ -160,8 +160,8 @@ static void set_def(void) {
     static const acr_gen1_root_key k_left[] = { { 4, 400, 0, 0 } };
     static const acr_gen1_root_key k_right[] = { { 4, -400, 0, 0 } };
     static const acr_gen1_root_key k_jump[] = { { 7, 0, 0, 0 }, { 9, 0, -400, 0 } };
-    static const acr_gen1_root_track t_fwd = { 4, 2, k_fwd }, t_back = { 4, 1, k_back },
-        t_left = { 4, 1, k_left }, t_right = { 4, 1, k_right }, t_jump = { 9, 2, k_jump };
+    static const acr_gen1_root_track t_fwd = { 4, 2, k_fwd, 0, 0 }, t_back = { 4, 1, k_back, 0, 0 },
+        t_left = { 4, 1, k_left, 0, 0 }, t_right = { 4, 1, k_right, 0, 0 }, t_jump = { 9, 2, k_jump, 0, 0 };
     def.anim[ACR_GEN1_ANIM_WALK] = &t_fwd;
     def.anim[ACR_GEN1_ANIM_BACK] = &t_back;
     def.anim[ACR_GEN1_ANIM_STRAFE_L] = &t_left;

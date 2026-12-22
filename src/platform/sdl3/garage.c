@@ -1619,6 +1619,12 @@ int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_
 /* 1: the hangar room behind (hangar menu); 0: the garage AC in the box;
  * 2: no AC (the shop, ASSEMBLY's OPTIONS tab or specs, a pop-up booting). */
 int garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h) {
+    if (hangar_menu(ui) && ui->nest_enabled) {
+        if (ui->xmb_col!=X_GARAGE || ui->nest_ms!=NEST_DOCK_MS) return 2;
+        *x=(hud_w-640)*0.5f+NEST_AC_X;
+        *y=NEST_AC_Y; *w=NEST_AC_W; *h=NEST_AC_H;
+        return 0;
+    }
     if (hangar_menu(ui)) { hangar_ac_rect(hud_w, x, y, w, h); return 1; }
     if (pop_screen(ui)) {
         asm_geo a;
@@ -1642,9 +1648,13 @@ int garage_paint_focus(const garage_ui *ui) {
 
 int garage_over_hangar(const garage_ui *ui) { return pop_screen(ui); }
 
-void garage_draw_back(const garage_ui *ui, const garage_data *d, float hud_w) {
+void garage_draw_back(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     (void)d;
-    if (hangar_menu(ui)) return;   /* the room is 3D (hangar3d.c) */
+    if (hangar_menu(ui)) {
+        /* Advance docking before the caller queries this frame's AC viewport. */
+        if (ui->nest_enabled) nest_draw(ui,hud_w,elapsed_ms);
+        return;
+    }
     if (pop_screen(ui)) { pop_back(ui, hud_w); return; }
     ui_back(hud_w);   /* the other pages: the same glass (ui_style.c) */
 }
@@ -2199,8 +2209,7 @@ static void emblem_draw(garage_ui *ui, const garage_data *d, float hud_w, int el
 void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     ui->anim_ms += elapsed_ms;
     if (hangar_menu(ui)) {
-        if (ui->nest_enabled) nest_draw(ui,hud_w,elapsed_ms);
-        else xmb_draw(ui,d,hud_w,elapsed_ms);
+        if (!ui->nest_enabled) xmb_draw(ui,d,hud_w,elapsed_ms);
         return;
     }
     pop_clock(ui, elapsed_ms);

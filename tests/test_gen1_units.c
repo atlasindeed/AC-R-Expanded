@@ -178,9 +178,9 @@ int main(void) {
         static const acr_gen1_root_key k_side[] = { { 24, 646, 0, 0 } };
         static acr_gen1_root_track tr[ACR_GEN1_UNIT_ANIMS];
         static const acr_gen1_root_track *motion[ACR_GEN1_UNIT_ANIMS];
-        tr[1] = (acr_gen1_root_track){ 8, 1, k_start };
-        tr[2] = (acr_gen1_root_track){ 24, 6, k_walk };
-        tr[9] = (acr_gen1_root_track){ 24, 1, k_side };
+        tr[1] = (acr_gen1_root_track){ 8, 1, k_start, 0, 0 };
+        tr[2] = (acr_gen1_root_track){ 24, 6, k_walk, 0, 0 };
+        tr[9] = (acr_gen1_root_track){ 24, 1, k_side, 0, 0 };
         motion[1] = &tr[1]; motion[2] = &tr[2]; motion[9] = &tr[9];
         setup(&b);
         b.f[0].ac.z = 20000 * 64;                              /* ahead of it, far: it keeps walking in */

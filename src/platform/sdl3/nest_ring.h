@@ -16,6 +16,12 @@ static inline int nest_advance(int ms, int open, int elapsed) {
     if (open) return elapsed>=NEST_DOCK_MS-ms ? NEST_DOCK_MS : ms+elapsed;
     return elapsed>=ms ? 0 : ms-elapsed;
 }
+/* The bezel sits two HUD units outside the model viewport. */
+enum { NEST_AC_X=354, NEST_AC_Y=56, NEST_AC_W=244, NEST_AC_H=338,
+       NEST_ROW_X=54, NEST_ROW_W=276, NEST_ROW_Y=101 };
+static inline int nest_row_height(int count) {
+    return count>6 ? (396-NEST_ROW_Y)/count : 48;
+}
 typedef struct nest_card {
     int col;
     float x,y,size,depth,alpha;

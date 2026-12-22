@@ -83,7 +83,10 @@ static void test_challenge_rules(void) {
     /* Sub arena: anyone above in it; the ranked list stays closed. */
     EXPECT(acr_gen1_arena_can_challenge(&s, 0, 49, 0, 0) == ACR_GEN1_ARENA_OK);
     EXPECT(acr_gen1_arena_can_challenge(&s, 0, 16, 0, 0) == ACR_GEN1_ARENA_OK);
-    EXPECT(acr_gen1_arena_can_challenge(&s, 0, 15, 0, 0) == ACR_GEN1_ARENA_SUB_FIRST);
+    /* The ranked roster is browsable before qualification. No row may launch. */
+    EXPECT(!acr_gen1_arena_sub_done(&s));
+    for (int r = 1; r <= ACR_GEN1_ARENA_RANKED; ++r)
+        EXPECT(acr_gen1_arena_can_challenge(&s, 0, r, 0, 0) == ACR_GEN1_ARENA_SUB_FIRST);
     EXPECT(acr_gen1_arena_can_challenge(&s, 0, 50, 0, 0) == ACR_GEN1_ARENA_REFERENCE);
     EXPECT(acr_gen1_arena_can_challenge(&s, 0, 40, 0, ACR_GEN1_FAIL_WEIGHT) == ACR_GEN1_ARENA_INCOMPLETE);
     /* Beat rank 20 from 50: you go to 49, it drops to 50, 21-49 move up. */

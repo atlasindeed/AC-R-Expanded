@@ -11,7 +11,8 @@ const acr_gen2_armour acr_gen2_test_armour = {
     2998, 240, 580,       /* legs defensive stability, head auto balancer, core heat limit */
     6672, 5976,           /* RBG-CM6 cooling, forced cooling */
     3760,                 /* HOY-B999 calorific value */
-    7084                  /* the test build's weight */
+    7084,                  /* the test build's weight */
+    { 0 }   /* no shield */
 };
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }

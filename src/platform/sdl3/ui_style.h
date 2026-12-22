@@ -34,6 +34,7 @@ void ui_header(float hud_w, const char *root, const char *page, const char *righ
  * message (may be NULL or empty). */
 void ui_footer(float hud_w, const char *hint, const char *message);
 /* A pane of the monitor: lighter glass with a steel edge. */
+void ui_nest_frame(float x, float y, float w, float h, int selected);
 void ui_panel(float x, float y, float w, float h);
 /* A dark pane over the rest (pop-ups, the confirm box). */
 void ui_popup(float x, float y, float w, float h);
