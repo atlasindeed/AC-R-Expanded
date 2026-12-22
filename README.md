@@ -1,21 +1,17 @@
-<div align="center">
-
-<img src="docs/media/acrg-banner.svg" alt="Project AC:R Expanded — ACRGU native mech combat engine" width="900">
-
 # Project AC:R Expanded
 
-**Native mech combat. First-generation heritage. Original game development.**
+**A personal, native C rebuild of first-generation Armored Core for PC, with modern controls, AI pilots and online versus play.**
 
-![Baseline](https://img.shields.io/badge/baseline-M91CB-385c80)
-![Replay rules](https://img.shields.io/badge/replay_rules-59-385c80)
-![Language](https://img.shields.io/badge/language-C%2FC%2B%2B-385c80)
-![SDL](https://img.shields.io/badge/SDL-3.2.30-385c80)
-![Status](https://img.shields.io/badge/status-active_development-a64239)
-![Repository](https://img.shields.io/badge/repository-public-555555)
+I’m starting with *Armored Core: Master of Arena* (MoA) and working toward playable parity across the original PlayStation trilogy, including *Armored Core* (AC1) and *Project Phantasma*. The engine builds on [Armored-CoreR](https://github.com/Hatdagger/Armored-CoreR). It implements game behavior directly in C without recompiling the PlayStation executable.
 
-[Features](#core-features) · [Architecture](#engine-architecture) · [Build](#build-and-quick-start) · [Roadmap](#development-and-roadmap) · [Credits](#credits-and-provenance)
+**To play**, build the desktop app and import compatible data from your own disc. No game data is bundled. **To explore without a disc**, try the [combat experiments](docs/review/README.md), including why a cannon with zero direct hits still dealt damage.
 
-</div>
+[Build and quick start](#build-and-quick-start) · [What works](#core-features) · [Project terms](#a-personal-project) · [Credits](#credits-and-provenance)
+
+<p align="center">
+  <img src="docs/media/nest-hub.png" width="480" alt="The Raven’s Nest menu with Garage selected at the front of the rotating icon ring">
+  <br><em>Raven’s Nest in the desktop engine, captured offscreen.</em>
+</p>
 
 ## A personal project
 
@@ -25,7 +21,7 @@ If I use your work, I’ll do my best to credit you accurately. I can’t promis
 
 Please don’t redistribute the project without permission. Public visibility grants no additional redistribution rights beyond those already provided by applicable licenses, law, or GitHub’s terms.
 
-## Overview
+## Engine and development status
 
 **ACRGU** is an extensible native mech-combat engine developed under **Project AC:R Expanded**, and the foundation for **Game IV**, an original standalone game (working title). Historical compatibility and locally imported research data remain separate from the original production target.
 
@@ -34,7 +30,7 @@ Please don’t redistribute the project without permission. Public visibility gr
 
 [Game IV direction](docs/game4/ARCHITECTURE-DIRECTIVE-v0.3.md) · [Development instructions](AGENTS.md) · [Repository baseline](docs/REPOSITORY-BASELINE.md)
 
-### Try the combat experiments
+### Reproduce the combat experiments
 
 [Follow a shot from the trigger to the damage report](docs/review/README.md).
 The [reproduction guide](docs/review/REPRODUCE.md) starts with a disc-free
