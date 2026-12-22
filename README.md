@@ -4,7 +4,7 @@
 
 I’m starting with *Armored Core: Master of Arena* (MoA) and working toward playable parity across the original PlayStation trilogy, including *Armored Core* (AC1) and *Project Phantasma*. The engine builds on [Armored-CoreR](https://github.com/Hatdagger/Armored-CoreR). It implements game behavior directly in C without recompiling the PlayStation executable.
 
-**To play**, build the desktop app and import compatible data from your own disc. No game data is bundled. **To explore without a disc**, try the [combat experiments](docs/review/README.md), including why a cannon with zero direct hits still dealt damage.
+**To play**, build the desktop app and import compatible data from your own disc. Disc images and local imports are excluded. **To explore without a disc**, try the [combat experiments](docs/review/README.md), including why a cannon with zero direct hits still dealt damage.
 
 [Build and quick start](#build-and-quick-start) · [What works](#core-features) · [Project terms](#a-personal-project) · [Credits](#credits-and-provenance)
 
