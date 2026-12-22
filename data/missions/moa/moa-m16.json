@@ -3,10 +3,15 @@
  "game": "moa",
  "slot": 16,
  "name": "Eliminate Intruders",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m16.json",
  "module": {
-  "every_tick": "0x800A3B24"
+  "every_tick": "0x800A3B24",
+  "init": "0x800A3ABC",
+  "event": "0x800A3B1C",
+  "results": "0x800A3AB4",
+  "on_destroy": "0x800A3AB4",
+  "map_setup": "0x800A3AB4"
  },
  "player": {
   "start": {
@@ -145,8 +150,18 @@
      ]
     },
     {
+     "freeze": [
+      30
+     ]
+    },
+    {
      "cutscene": 0,
      "code": "0x1200"
+    },
+    {
+     "thaw": [
+      30
+     ]
     }
    ],
    "once": true,
@@ -234,6 +249,15 @@
   {
    "n": 0,
    "ticks": 280,
+   "actor_shot": {
+    "animation": 0,
+    "eye": [-1000, -1450, 3200],
+    "aim": [0, -200, 0]
+   },
+   "radio": [
+    {"tick": 45, "line": 67},
+    {"tick": 180, "line": 68}
+   ],
    "takes": [
     30
    ]
@@ -248,13 +272,14 @@
   "next_mission": null
  },
  "unsure": [
-  "Entrance film skipped, camera and temporary actor freeze unverified.",
-  "Five radio cues on two independent clocks. The defeat pass includes the first decrement. No arena rank call."
+  "US FDAT 084 film 0. Track record 30 without moving combat placements. The player staging, opening view and section effects are approximations.",
+  "Five mission radio cues plus two film cues. The defeat pass includes the first decrement. No arena rank call."
  ],
  "src": {
   "objectives": "code",
   "events": "code (missions.md)",
   "units": "code (survey) + data",
-  "player": "guess"
+  "player": "guess",
+  "hooks": "ACG1PLUS PR 74, moa-m16.json (US). Native timing and film substitutions documented in M91BA."
  }
 }

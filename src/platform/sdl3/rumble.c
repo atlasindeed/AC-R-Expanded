@@ -22,3 +22,15 @@ rumble_out rumble_for_hit(int32_t prev_ap, int32_t ap, int32_t ap_max, int level
     r.ms = 90 + (uint32_t)part * 160u / 1000u;                      /* 130..250 ms */
     return r;
 }
+
+/* FDAT 020 800A3B8C calls US EXE 800174E4 for pad 0 while the
+ * impact latch is high. The third argument is the 16-pass timeout
+ * (80017594). SDL refreshes the large motor at the user's level. */
+rumble_out rumble_for_meteor(uint32_t contact, uint32_t tick, int level) {
+    rumble_out r = { 0, 0, 0 };
+    if (!contact || tick < contact || tick >= 470 || level <= 0) return r;
+    if (level > 10) level = 10;
+    r.low = (uint16_t)(65535u * (unsigned)level / 10u);
+    r.ms = (16u * 1000u + 21u) / 22u;
+    return r;
+}

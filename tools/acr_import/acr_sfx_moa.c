@@ -206,3 +206,60 @@ done:
     if (!ok && err) snprintf(err, err_size, "could not write the menu sounds in %s", out_dir);
     return ok;
 }
+
+#include "acr_moa_bank.h"
+
+static uint32_t bank_word(const uint8_t *p) {
+    return le16(p) | ((uint32_t)le16(p+2)<<16);
+}
+
+/* All sizes exclude the length word itself. */
+static const uint8_t *bank_block(const uint8_t **p, size_t *left, size_t *size) {
+    if (*left<4) return NULL;
+    *size=bank_word(*p);
+    if (*size>*left-4) return NULL;
+    const uint8_t *block=*p+4;
+    *p=block+*size;
+    *left-=4+*size;
+    return block;
+}
+
+int acr_moa_map_tone(const uint8_t *data, size_t bytes, unsigned slot,
+                     unsigned program, unsigned tone, acr_moa_tone *out) {
+    if (!data || !out || tone>=16) return 0;
+    size_t left=0;
+    const uint8_t *p=NULL;
+    for (int i=0;i<=6;++i)
+        if (!(p=bank_block(&data,&bytes,&left))) return 0;
+    if (left<4) return 0;
+    const uint32_t count=bank_word(p);
+    p+=4; left-=4;
+    if (!count || count>66) return 0;
+    const uint8_t *headers=p;
+    size_t remain=left, size;
+    for (unsigned i=0;i<count;++i)
+        if (!bank_block(&p,&left,&size)) return 0;
+    for (unsigned i=0;i<count;++i) {
+        size_t h=0;
+        const uint8_t *head=bank_block(&headers,&remain,&h);
+        const uint8_t *body=bank_block(&p,&left,&size);
+        if (!head || !body || size<4) return 0;
+        if (bank_word(body)!=slot) continue;
+        if (h<32 || memcmp(head,"pBAV",4)) return 0;
+        unsigned programs=le16(head+18), samples=le16(head+22);
+        if (program>=programs || programs>128 || !samples || samples>255 ||
+            h<2080+512*programs+512 || tone>=head[32+16*program]) return 0;
+        const uint8_t *attr=head+2080+512*program+32*tone;
+        const unsigned id=le16(attr+22);
+        if (!id || id>samples || attr[4]>127 || attr[2]>127) return 0;
+        const uint8_t *sizes=head+2080+512*programs;
+        size_t off=4;
+        for (unsigned j=0;j<id;++j) off+=8u*le16(sizes+2*j);
+        const size_t len=8u*le16(sizes+2*id);
+        if (!len || len%16 || off>size || len>size-off) return 0;
+        out->data=body+off; out->bytes=len;
+        out->centre=attr[4]; out->volume=attr[2];
+        return 1;
+    }
+    return 0;
+}

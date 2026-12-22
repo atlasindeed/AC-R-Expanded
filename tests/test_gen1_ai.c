@@ -677,6 +677,31 @@ int main(void) {
         EXPECT(a.ordinary_evasions==explicit.ordinary_evasions);
         if(mode==0) EXPECT(a.ordinary_evasions==1 && !in.quick);
     }
+    /* M91O: a timed shell passes wide of the body but bursts nearby.
+     * At 22/60 the range counter advances 256 per simulation step. */
+    for (int mode=0;mode<8;++mode) {
+        setup(&b,1);
+        acr_gen1_fighter *f=&b.f[0];
+        f->modern=1; f->hard_lock=1;
+        acr_gen1_weapon *w=&b.f[1].weapon[0];
+        w->timed=mode!=3; w->blast_on=1;
+        acr_gen1_shot *q=&b.shot[0];
+        q->active=1; q->owner=mode==4?0:1;
+        q->x=f->ac.x+(mode==2?1400:600)*64;
+        q->y=f->ac.y-110*64; q->z=f->ac.z+2560*64;
+        q->vz=-256*64; q->travelled=500;
+        q->fuse=mode==5?0:mode==6?6101:3060;
+        if (mode==7) b.units=1;
+        acr_gen1_ai ai; acr_gen1_ai_init(&ai,&prof[ACR_GEN1_AI_EVASIVE],17);
+        ai.energy_policy=mode==0?ACR_AI_DEFENSE_AUTO:ACR_AI_DEFENSE_FUSE;
+        ai.think_ms=1000; ai.want_weapon=-1; ai.strafe=1;
+        const acr_gen1_shot before=*q;
+        acr_gen1_input in={0}; acr_gen1_actions act={0};
+        acr_gen1_ai_step(&ai,&b,0,ARENA,&in,&act);
+        EXPECT(!!in.quick==(mode==1));
+        if (mode==1) EXPECT(in.stick_lx<0);
+        EXPECT(!memcmp(&before,q,sizeof before));
+    }
     /* M89: forecast an ordinary guided missile, but never suppress the
      * emergency response for immediate impacts or unsupported split flight. */
     for (int mode=0;mode<4;++mode) {

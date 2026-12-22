@@ -23,6 +23,7 @@
 /* Loads the sounds and opens the audio device (once). 1 when sounds are
  * ready; 0 (silent) if the import has no sfx/ or there is no audio. The
  * menus call it too (their clicks), before any fight. */
+int sfx_carrier_check(const char *import_dir);
 int  sfx_open(const char *import_dir);
 void sfx_close(void);
 
@@ -40,7 +41,12 @@ void sfx_set_weapons(int fighter, const char (*types)[24], int count);
 
 /* Forget every shot seen and stop every sound (a new round). */
 void sfx_reset(void);
+
+/* Bracket a synchronous QA actor frame readback and save. */
+void sfx_actor_capture(int active);
 void sfx_wall_breach(const float p[3]);
+/* Original mission sound IDs. Unmapped cues have no fallback sound. */
+void sfx_mission_sound(const acr_gen1_battle *b, int id);
 
 typedef struct sfx_listen {
     int view;            /* the AC whose ears and warnings these are */

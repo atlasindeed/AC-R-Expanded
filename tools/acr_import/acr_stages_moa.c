@@ -165,10 +165,10 @@ static void mat_name(const mat *m, char *out, size_t n) {
 
 /* One primitive's vertex indices and colour (standard TMD packets). */
 static int prim(const uint8_t *p, const uint8_t *end, unsigned *nv, unsigned v[4], mat *col, unsigned *len) {
-    if (p + 4 > end) return 0;
+    if (end - p < 4) return 0;
     const unsigned ilen = p[1], flag = p[2], mode = p[3];
     *len = 4 + ilen * 4;
-    if (p + *len > end) return 0;
+    if (*len > (size_t)(end - p)) return 0;
     const uint8_t *w = p + 4;
     const unsigned n = (mode & 8) ? 4 : 3, tex = mode & 4, gour = mode & 0x10;
     (void)flag;
@@ -180,6 +180,7 @@ static int prim(const uint8_t *p, const uint8_t *end, unsigned *nv, unsigned v[4
     unsigned i0 = tex ? 2 * n : 0;
     col->r = col->g = col->b = 128;
     col->semi = (uint8_t)((mode & 2) != 0);
+    if (ilen < (tex ? n : 1)) return 0;
     if (!tex) { col->r = w[0]; col->g = w[1]; col->b = w[2]; i0 = 2; }
     /* The one unlit layout seen: a flat textured triangle with a colour
      * instead of a normal (six words, the lit one is five): Green Silo's
@@ -197,16 +198,53 @@ typedef struct tmd_obj { const uint8_t *vert, *prim; uint32_t nv, np; } tmd_obj;
 static unsigned tmd_objects(const chunk *c, tmd_obj *out, unsigned max) {
     if (c->n < 12) return 0;
     const uint32_t nobj = u32(c->p + 8);
-    const uint8_t *base = c->p + 12, *end = c->p + c->n;
+    const uint8_t *base = c->p + 12;
     unsigned n = 0;
     for (uint32_t i = 0; i < nobj && n < max; ++i) {
+        if (i >= (c->n - 12) / 28) break;
         const uint8_t *o = base + i * 28;
-        if (o + 28 > end) break;
-        tmd_obj t = { base + u32(o), base + u32(o + 16), u32(o + 4) & 0xFFFF, u32(o + 20) & 0xFFFF };
-        if (t.vert > end || t.prim > end || t.vert + t.nv * 8 > end) t.nv = t.np = 0;
+        const uint32_t vertices = u32(o), packets = u32(o + 16);
+        tmd_obj t = { base, base, u16(o + 4), u16(o + 20) };
+        if (vertices > c->n - 12 || packets > c->n - 12 || t.nv > (c->n - 12 - vertices) / 8)
+            t.nv = t.np = 0;
+        else {
+            t.vert = base + vertices;
+            t.prim = base + packets;
+        }
         out[n++] = t;
     }
     return n;
+}
+
+/* The unlit effects use a second object layout. Vertex and packet
+ * counts occupy the HIGH halves of +4 and +12. +20 is not a packet
+ * count. Require a single, tightly packed object and walk the packets
+ * up to the vertex block. Do not reinterpret ordinary scenery. */
+static int unlit_effect(const chunk *mc, tmd_obj *out) {
+    if (mc->n < 40 || u32(mc->p + 8) != 1) return 0;
+    const uint8_t *b = mc->p + 12;
+    const unsigned nv = u16(b + 6), np = u16(b + 14);
+    const uint32_t v = u32(b), p = u32(b + 16);
+    if (u16(b + 4) || u16(b + 12) || !nv || !np || p != 28 || v <= p || v > mc->n - 12 ||
+        nv > (mc->n - 12 - v) / 8 || u32(b + 8) != v + nv * 8) return 0;
+    uint32_t at = p;
+    for (unsigned i = 0; i < np; ++i) {
+        if (v - at < 4) return 0;
+        const uint8_t *packet = b + at;
+        const unsigned corners = packet[3] == 0xA6 ? 3 : packet[3] == 0xAE ? 4 : 0;
+        const unsigned bytes = 4 * (1 + packet[1]);
+        if (!corners || packet[1] != corners + 3 || bytes > v - at) return 0;
+        /* UVs, RGB, then raw vertex indices. There is no normal word. */
+        for (unsigned j = 0; j < corners; ++j)
+            if (u16(packet + 8 + 4 * corners + 2 * j) >= nv) return 0;
+        at += bytes;
+    }
+    if (at != v) return 0;
+    out->vert = b + v;
+    out->prim = b + p;
+    out->nv = nv;
+    out->np = np;
+    return 1;
 }
 
 /* A model that is one flat face and nothing else: the placeholder Project
@@ -423,7 +461,7 @@ static int load_tims(const uint8_t *d, size_t n, vram *v) {
             if (o + 12 > n) return count;
             const uint32_t len = u32(d + o);
             const unsigned x = u16(d + o + 4), y = u16(d + o + 6), w = u16(d + o + 8), h = u16(d + o + 10);
-            if (len < 12 || o + len > n) return count;
+            if (len < 12 || len > n - o || (size_t)w * h > (len - 12) / 2) return count;
             for (unsigned r = 0; r < h; ++r)
                 for (unsigned c = 0; c < w; ++c) {
                     const size_t at = o + 12 + ((size_t)r * w + c) * 2;
@@ -539,7 +577,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
                "# z = game z; world units. Materials tNN = texture NN, cRRGGBB = flat colour.\n"
                "# Edge-wall placeholder faces (area flag 0x8A, one flat face) are left out.\n"
                "%s"
-               "mtllib %s.mtl\n", !strcmp(name, "sky") ? "3, the sky, around the origin" : !strcmp(name, "far") ? "3, the far plane, around the origin" : "1", stage,
+               "mtllib %s.mtl\n", !strcmp(name, "extra") ? "0, the mission effects" : !strcmp(name, "sky") ? "3, the sky, around the origin" : !strcmp(name, "far") ? "3, the far plane, around the origin" : "1", stage,
             lights ? "# Lit by the stage's light sets (FDAT 205 chunk 7): each face has its own points,\n"
                      "# coloured as the game lights it (r g b x 255 = the PS1 colour, 128 = texel as is).\n" : "",
             name);
@@ -549,7 +587,8 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
         if (m < 0 || (unsigned)m >= nmodels || !model[m] || model_n[m] < 0x20) continue;
         const chunk mc = { model[m] + 0xC, model_n[m] - 0xC };
         tmd_obj obj[8];
-        const unsigned nobj = tmd_objects(&mc, obj, 8);
+        const int unlit = !strcmp(name, "extra") && unlit_effect(&mc, obj);
+        const unsigned nobj = unlit ? 1 : tmd_objects(&mc, obj, 8);
         const uint8_t *end = mc.p + mc.n;
         for (unsigned oi = 0; oi < nobj; ++oi) {
             const tmd_obj *o = &obj[oi];
@@ -564,14 +603,21 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
                     fprintf(f, "v %.2f %.2f %.2f\n", w[0], w[1], w[2]);
                 }
             /* The object's normals (8 bytes: x, y, z, pad; 4096 = 1). */
-            const uint8_t *nrm = mc.p + 12 + u32(mc.p + 12 + oi * 28 + 8);
+            const uint32_t noff = u32(mc.p + 12 + oi * 28 + 8);
+            const uint8_t *nrm = noff <= mc.n - 12 ? mc.p + 12 + noff : end;
             const uint32_t nn = u32(mc.p + 12 + oi * 28 + 12) & 0xFFFF;
             const uint8_t *p = o->prim;
             char cur[32] = "";
             for (uint32_t k = 0; k < o->np; ++k) {
                 unsigned n, vi[4], len;
                 mat col;
-                if (!prim(p, end, &n, vi, &col, &len)) break;
+                if (unlit) {
+                    n = p[3] == 0xA6 ? 3 : 4;
+                    len = 4 * (1 + p[1]);
+                    for (unsigned j = 0; j < n; ++j) vi[j] = u16(p + 8 + 4 * n + 2 * j);
+                    col.r = col.g = col.b = 128;
+                    col.semi = 1;
+                } else if (!prim(p, end, &n, vi, &col, &len)) break;
                 const uint8_t mode = p[3];
                 const uint8_t *w = p + 4;
                 p += len;
@@ -610,7 +656,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
                     /* The face normal follows the texture words (lit layout). */
                     uint8_t c[3] = { 128, 128, 128 };
                     const unsigned ni = u16(w + ((mode & 4) ? n : 1) * 4);   /* gouraud: corner 0's */
-                    if (!(mode & 1) && ni < nn && nrm + ni * 8 + 6 <= end) {
+                    if (!(mode & 1) && ni < nn && ni * 8 + 6 <= (size_t)(end - nrm)) {
                         const int16_t nv3[3] = { s16(nrm + ni * 8), s16(nrm + ni * 8 + 2), s16(nrm + ni * 8 + 4) };
                         light_face(ls, ar[a].quarter, nv3, c);
                     }
@@ -636,7 +682,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
             if (!ls) base_v += o->nv;
         }
     }
-    fclose(f);
+    if (fclose(f) != 0) return 0;
     snprintf(path, sizeof path, "%s/%s.mtl", dir, name);
     f = fopen(path, "w");
     if (!f) return 0;
@@ -654,7 +700,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
         fprintf(f, "newmtl %s\nKd %.4f %.4f %.4f\n", name, flat[i].r / 255.0, flat[i].g / 255.0, flat[i].b / 255.0);
         if (flat[i].semi) fprintf(f, "d 0.5\n");
     }
-    fclose(f);
+    if (fclose(f) != 0) return 0;
     *faces = nf;
     *textures = nkeys;
     return 1;
@@ -1224,6 +1270,69 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
     return 1;
 }
 
+/* Model table slot 72 + k becomes OBJ group areaK. Keep empty slots
+ * (e.g. 74 between the shock wave and trail) in the numbering. */
+static int write_extras(const char *unpacked, unsigned stage, const char *dir, const chunk *set) {
+    area ex[32];
+    unsigned count = 0;
+    if (set->n >= 4) {
+        count = u16(set->p);
+        if (count > 32) count = 32;
+    }
+    memset(ex, 0, sizeof ex);
+    for (unsigned k = 0; k < count; ++k) ex[k].model = (int16_t)k;
+    uint32_t faces = 0, textures = 0;
+    if (count && !write_textured(dir, "extra", unpacked, stage, set, ex, count, NULL, &faces, &textures)) return 0;
+    if (!faces) {
+        char path[1300];
+        snprintf(path, sizeof path, "%s/extra.obj", dir);
+        remove(path);
+        snprintf(path, sizeof path, "%s/extra.mtl", dir);
+        remove(path);
+    }
+    return 1;
+}
+
+/* Upgrade only the generated effects on older imports. Require the
+ * original inputs and validate every expected slot before replacing
+ * anything. Missing or partial imports can still use their old meshes. */
+int acr_export_moa_effects(const char *unpacked, unsigned stage, const char *dir) {
+    if (stage != 3 && stage != 4) return 0;
+    char path[1200];
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", unpacked, stage * 5 + 4);
+    size_t size = 0;
+    uint8_t *data = read_all(path, &size);
+    if (!data) return 0;
+    chunk ch[CHUNKS];
+    int ok = split(data, size, ch) && ch[0].n >= 4;
+    unsigned mask = 0;
+    if (ok) {
+        uint32_t at = 4;
+        for (unsigned k = 0; k < u16(ch[0].p) && k < 32; ++k) {
+            if (ch[0].n - at < 4) { ok = 0; break; }
+            const uint32_t n = u32(ch[0].p + at);
+            if (n < 4 || n > ch[0].n - at) { ok = 0; break; }
+            if (n >= 52) {
+                const chunk mc = { ch[0].p + at + 12, n - 12 };
+                tmd_obj obj;
+                if (unlit_effect(&mc, &obj) ||
+                    (stage == 4 && !k && tmd_objects(&mc, &obj, 1) && obj.nv && obj.np))
+                    mask |= 1u << k;
+            }
+            at += n;
+        }
+    }
+    ok = ok && mask == (stage == 3 ? 7u : 11u);
+    if (ok) {
+        vram *tex = acr_moa_vram_load(unpacked, stage);
+        ok = tex != NULL;
+        acr_moa_vram_free(tex);
+    }
+    if (ok) ok = make_dir(dir) && write_extras(unpacked, stage, dir, &ch[0]);
+    free(data);
+    return ok;
+}
+
 /* One stage: FDAT 5s+4 (with its code, 5s+2, for the out-of-area boxes)
  * and RTIM s from `unpacked_dir`, written as <out_dir>/<id>. Project
  * Phantasma's mission maps lack Master of Arena's first chunk (an 80-byte
@@ -1311,43 +1420,10 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
         return 0;
     }
     if (s < 20 && !pp) {
-        /* MoA's extra chunk (in front): models for model-table slots 72 + n, the
-         * mission's own effects (m4: the meteorite 72 and its debris 73 / 75, which
-         * only the intro film draws; m2: 72-74). Each model at the origin, unturned:
-         * "o areaN-..." is slot 72 + N. Maps without any get no extra.obj. */
-        area ex[32];
-        unsigned nex = 0;
-        if (ch[0].n >= 8) {
-            const unsigned count = u16(ch[0].p);
-            size_t o = 4;
-            for (unsigned k = 0; k < count && k < 32; ++k) {
-                if (o + 4 > ch[0].n) break;
-                const uint32_t n = u32(ch[0].p + o);
-                if (n < 4 || o + n > ch[0].n) break;
-                memset(&ex[k], 0, sizeof ex[k]);
-                ex[k].model = (int16_t)k;
-                nex = k + 1;
-                o += n;
-            }
-        }
-        uint32_t ef = 0, et = 0;
-        char path2[1300];
-        snprintf(path2, sizeof path2, "%s/extra.obj", dir);
-        remove(path2);
-        if (!nex) {
-            snprintf(path2, sizeof path2, "%s/extra.mtl", dir);
-            remove(path2);
-            snprintf(path2, sizeof path2, "%s/extra.obj", dir);
-        }
-        if (nex && !write_textured(dir, "extra", unpacked_dir, s, &ch[0], ex, nex, NULL, &ef, &et)) {
+        if (!write_extras(unpacked_dir, s, dir, &ch[0])) {
             free(d);
             set_err(err, err_size, "cannot write the extra models in", dir);
             return 0;
-        }
-        if (!ef) {                             /* none drawn: no extra.obj / extra.mtl left behind */
-            remove(path2);
-            snprintf(path2, sizeof path2, "%s/extra.mtl", dir);
-            remove(path2);
         }
     }
     if (s < 20 && !pp) {   /* mission maps: their code is FDAT 5s+0 */

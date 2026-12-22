@@ -5,11 +5,13 @@
 #include <string.h>
 
 #include "acr_import.h"
+#include "acr_units_moa.h"
 #include "acr_enemy_ac_moa.h"
 #include "acr_missions_moa.h"
 #include "acr_moa_region.h"
 #include "acr_png.h"
 #include "acr_sfx_moa.h"
+#include "acr_moa_bank.h"
 #include "acr_stages_moa.h"
 
 #ifdef _WIN32
@@ -196,6 +198,80 @@ static void test_radio_ticks(const char *work) {
  * fire model 40 (the one with the record's attack is named). */
 static void put16le(unsigned char *p, unsigned v) { p[0] = v & 255; p[1] = (v >> 8) & 255; }
 static void put32le(unsigned char *p, unsigned v) { put16le(p, v & 0xFFFF); put16le(p + 2, v >> 16); }
+
+/* A small synthetic chunk 0. Packed packets have colour in place of
+ * the normal, so the quad must keep both its first and last corner. */
+static unsigned effect_object(unsigned char *dst, int corners, int lit) {
+    const unsigned packet = corners == 4 ? 32 : 28;
+    const unsigned vertex = 28 + packet;
+    const unsigned size = 24 + vertex + 8 * corners;
+    put32le(dst, size);
+    put32le(dst + 20, 1);
+    unsigned char *b = dst + 24;
+    put32le(b, vertex);
+    put16le(b + (lit ? 4 : 6), (unsigned)corners);
+    put32le(b + 8, vertex + 8 * corners);
+    put16le(b + (lit ? 20 : 14), 1);
+    put32le(b + 16, 28);
+    unsigned char *p = b + 28;
+    p[1] = (unsigned char)(packet / 4 - 1);
+    p[3] = (unsigned char)(lit ? 0x2C : corners == 4 ? 0xAE : 0xA6);
+    p[4 + corners * 4] = 128;
+    for (int j = 0; j < corners; ++j) {
+        put16le(p + (lit ? 6 : 8) + 4 * corners + 2 * j, (unsigned)j);
+        put16le(b + vertex + j * 8, (unsigned)(j & 1) * 4);
+        put16le(b + vertex + j * 8 + 2, (unsigned)(j >> 1) * 4);
+    }
+    return size;
+}
+
+static void test_effects(const char *work) {
+    const char *sub[] = { "film", "film/GG", "film/GG/COM", "film/GG/COM/FDAT", "film/GG/COM/RTIM", "film/out" };
+    char root[600], dir[620], path[700], obj[700];
+    for (int i = 0; i < 6; ++i) {
+        snprintf(dir, sizeof dir, "%s/%s", work, sub[i]);
+        make_dir(dir);
+    }
+    snprintf(root, sizeof root, "%s/film", work);
+    unsigned char tex[22] = { 0x10, 0, 0, 0, 2, 0, 0, 0, 14 };
+    put16le(tex + 16, 1); put16le(tex + 18, 1);
+    snprintf(path, sizeof path, "%s/GG/COM/RTIM/004.bin", root);
+    write_bytes(path, tex, sizeof tex);
+    unsigned char data[512] = {0};
+    put16le(data + 4, 4);
+    unsigned pos = 8;
+    pos += effect_object(data + pos, 4, 1);
+    pos += effect_object(data + pos, 3, 0);
+    put32le(data + pos, 4); pos += 4;
+    const unsigned trail = pos;
+    pos += effect_object(data + pos, 4, 0);
+    put32le(data, pos - 4);
+    pos += 13 * 4;
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/024.bin", root);
+    write_bytes(path, data, pos);
+    CHECK(acr_export_moa_effects(root, 4, dir));
+    snprintf(obj, sizeof obj, "%s/extra.obj", dir);
+    char text[2048] = "";
+    FILE *f = fopen(obj, "rb");
+    CHECK(f != NULL);
+    if (f) { text[fread(text, 1, sizeof text - 1, f)] = 0; fclose(f); }
+    CHECK(strstr(text, "o area0-model0-0") && strstr(text, "o area1-model1-0"));
+    CHECK(!strstr(text, "o area2-") && strstr(text, "o area3-model3-0"));
+    CHECK(strstr(text, "f 5/5 6/6 7/7") && strstr(text, "f 8/8 9/9 11/11 10/10"));
+    /* A bad quad index, huge vertex offset or incomplete FDAT must
+     * leave the previous copy available. */
+    put16le(data + trail + 24 + 28 + 30, 4);
+    write_bytes(path, data, pos);
+    CHECK(!acr_export_moa_effects(root, 4, dir));
+    put16le(data + trail + 24 + 28 + 30, 3);
+    put32le(data + trail + 24, 0xFFFFFFFFu);
+    write_bytes(path, data, pos);
+    CHECK(!acr_export_moa_effects(root, 4, dir));
+    write_bytes(path, data, trail + 8);
+    CHECK(!acr_export_moa_effects(root, 4, dir));
+    CHECK(file_size(obj, NULL) == (long)strlen(text));
+}
+
 /* The real archive has two regional 4-bit TIMs. Use different palettes
  * and pixel patterns to verify selection, dimensions and malformed input. */
 static void test_ending(const char *work) {
@@ -296,13 +372,44 @@ static void test_enemy_acs(const char *work) {
     CHECK(strstr(text, "attack             = 1530\n") != NULL);
 }
 
+static void test_unit_marker(void) {
+    /* 14 length-prefixed chunks. Chunk 2 holds one slot, one object
+     * and one marker pair with deliberately different vectors. */
+    unsigned char data[14*4 + 8 + 16 + 28 + 16] = {0};
+    put32le(data+8, 8+16+28+16);
+    put16le(data+12, 1);
+    put32le(data+16, 4+16+28+16);
+    unsigned char *unit = data+20, *mesh = unit+16;
+    put32le(unit+4, 8);
+    put32le(unit+12, 1);
+    put32le(mesh+24, 28);
+    put16le(mesh+28, 99);
+    put16le(mesh+36, 100);
+    put16le(mesh+38, 65533);
+    put16le(mesh+40, 17);
+    int16_t p[3] = {0};
+    CHECK(acr_moa_unit_marker(data,sizeof data,0,0,p));
+    CHECK(p[0]==100 && p[1]==-3 && p[2]==17);
+    for (size_t n=0; n<sizeof data; ++n) CHECK(!acr_moa_unit_marker(data,n,0,0,p));
+    CHECK(!acr_moa_unit_marker(data,sizeof data,1,0,p));
+    CHECK(!acr_moa_unit_marker(data,sizeof data,0,1,p));
+    put32le(mesh+24,29);
+    CHECK(!acr_moa_unit_marker(data,sizeof data,0,0,p));
+    put32le(mesh+24,0);
+    CHECK(!acr_moa_unit_marker(data,sizeof data,0,0,p));
+    put32le(unit+4,0xffffffffu);
+    CHECK(!acr_moa_unit_marker(data,sizeof data,0,0,p));
+}
+
 int main(int argc, char **argv) {
+    test_unit_marker();
     const char *work = argc > 1 ? argv[1] : "test_import_work";
     test_stage_light();
     make_dir(work);
     test_radio_ticks(work);
     test_enemy_acs(work);
     test_ending(work);
+    test_effects(work);
     build_disc();
     CHECK(write_bin_cue(work));
 
@@ -387,6 +494,28 @@ int main(int argc, char **argv) {
     CHECK(pcm[0] == 0 && pcm[28] == 1 && pcm[29] == 7 && pcm[30] == 0 && loop == -1);
     vag[17] = 6; vag[33] = 3;                            /* loop from block 1, end at block 2 */
     CHECK(acr_moa_vag_decode(vag, 48, pcm, 96, &loop) == 84 && loop == 28);
+    /* A synthetic map with six empty blocks then one VAB in slot 59.
+     * Tone zero selects sample two, skipping a 16-byte first sample. */
+    unsigned char map_bank[24+4+4+4+3104+4+4+48]={0};
+    map_bank[24]=0x60; map_bank[25]=12; /* 3168 bytes */
+    map_bank[28]=1; map_bank[32]=32; map_bank[33]=12;
+    unsigned char *vh=map_bank+36;
+    memcpy(vh,"pBAV",4);
+    vh[18]=1; vh[22]=2; vh[32]=1;
+    vh[2080+22]=2; vh[2080+2]=112; vh[2080+4]=72;
+    vh[2594]=2; vh[2596]=4;
+    vh[3104]=52; vh[3108]=59;
+    acr_moa_tone tone;
+    CHECK(acr_moa_map_tone(map_bank,sizeof map_bank,59,0,0,&tone));
+    CHECK(tone.data==vh+3128 && tone.bytes==32 && tone.centre==72 && tone.volume==112);
+    CHECK(!acr_moa_map_tone(map_bank,sizeof map_bank,5,0,0,&tone));
+    CHECK(!acr_moa_map_tone(map_bank,sizeof map_bank,59,0,1,&tone));
+    for (size_t len=0;len<sizeof map_bank;++len)
+        CHECK(!acr_moa_map_tone(map_bank,len,59,0,0,&tone));
+    vh[2596]=6;
+    CHECK(!acr_moa_map_tone(map_bank,sizeof map_bank,59,0,0,&tone));
+    vh[3107]=255;
+    CHECK(!acr_moa_map_tone(map_bank,sizeof map_bank,59,0,0,&tone));
 
     if (failures) return 1;
     printf("import: all checks passed\n");

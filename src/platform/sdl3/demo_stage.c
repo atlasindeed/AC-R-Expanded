@@ -882,6 +882,7 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
     int ok = coll && toml && acr_gen1_stage_parse(coll, &out->collision) &&
              read_start(toml, "start_1", out->start[0]) && read_start(toml, "start_2", out->start[1]);
     if (ok) {
+        SDL_memcpy(out->record1, out->start[0], sizeof out->record1);
         out->own_bounds = read_out_of_area(toml, out->own_bound, ACR_GEN1_STAGE_BOUNDS);
         SDL_memcpy(out->collision.bound, out->own_bound, sizeof out->own_bound);
         out->collision.bounds = out->own_bounds;

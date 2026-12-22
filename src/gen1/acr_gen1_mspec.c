@@ -5,6 +5,9 @@
 #include <string.h>
 
 #include "acr_gen1_battle.h"
+#include "acr_gen1_marine.h"
+#include "acr_gen1_carrier.h"
+#include "acr_gen1_film.h"
 #include "acr_gen1_gimmick.h"
 #include "acr_gen1_stage.h"
 
@@ -317,6 +320,18 @@ static int cond_key(reader *r, int k) {
     SIMPLE("damaged", ACR_MSC_DAMAGED)
     SIMPLE("field_left_le", ACR_MSC_FIELD_LEFT_LE)
 #undef SIMPLE
+    if (tok_is(r, k, "placement_below_y")) {
+        const long record = tok_int(r, get(r, v, "placement"), -1);
+        const long y = tok_int(r, get(r, v, "y"), 32768);
+        if (record < 4 || record >= ACR_GEN1_PLACEMENT_IDS || y < -32768 || y > 32767) {
+            fail(r, "invalid placement_below_y");
+            return new_cond(r, ACR_MSC_UNSUPPORTED);
+        }
+        id = new_cond(r, ACR_MSC_PLACEMENT_BELOW_Y);
+        r->s->cond[id].a = (int32_t)record;
+        r->s->cond[id].b = (int32_t)y;
+        return id;
+    }
     if (tok_is(r, k, "all_destroyed")) return new_cond(r, ACR_MSC_ALL_DESTROYED);
     if (tok_is(r, k, "radio_idle")) return new_cond(r, ACR_MSC_RADIO_IDLE);
     if (tok_is(r, k, "after_event") || tok_is(r, k, "ticks_after")) {
@@ -495,6 +510,12 @@ static void action(reader *r, int i) {
      * section_command read an empty list and did nothing.) */
     else if (HAS("unlock")) {
         a->op = ACR_MSA_UNLOCK;
+        const int mode = get(r, v, "stays_open");
+        if (mode >= 0) {
+            const long value = tok_int(r, mode, -1);
+            if (value < 0 || value > 255) fail(r, "invalid stays_open byte");
+            else a->c = (int32_t)value + 1; /* zero means preserve the existing parameter */
+        }
         a->first = numbers(r, get(r, v, "sections"), &a->count);
         a->a = (int32_t)tok_int(r, get(r, v, "message"), 0);
         a->b = get(r, v, "pieces") >= 0;   /* our mission files: the pieces moving with it too */
@@ -538,6 +559,7 @@ static void action(reader *r, int i) {
     }
     else if (HAS("keep_alive")) { a->op = ACR_MSA_KEEP_ALIVE; a->a = (int32_t)tok_int(r, v, 0); }
     else if (HAS("freeze")) { a->op = ACR_MSA_FREEZE; a->first = numbers(r, v, &a->count); }
+    else if (HAS("thaw")) { a->op = ACR_MSA_THAW; a->first = numbers(r, v, &a->count); }
     else if (HAS("break_sections")) { a->op = ACR_MSA_BREAK_SECTIONS; a->first = numbers(r, v, &a->count); }
     else if (HAS("harden")) { a->op = ACR_MSA_HARDEN; a->first = numbers(r, v, &a->count); }
     else if (HAS("streaks")) {
@@ -586,6 +608,103 @@ static const kind_name k_kinds[] = {
     { "enemy-ac", ACR_GEN1_KIND_ENEMY_AC },       /* enemy-ac.md 4, 5, 12 (chat 4l: moves and thinks; chat 4m: gun, launcher, cannon) */
 };
 static const char *const k_roles[] = { "enemy", "target", "ally", "prop", "vehicle", "cutscene" };
+
+/* Timed single-actor shots use the existing placement, move and
+ * radio tracks. Do not silently advance unsupported stage commands. */
+/* The legacy reader accepts strings and booleans and casts to short.
+ * Timed keys must be exact JSON integers before any narrowing. */
+static int shot_integer(const reader *r, int token) {
+    if (token < 0 || token >= r->n || r->t[token].type != JSMN_PRIMITIVE) return INT32_MIN;
+    const jsmntok_t *t = &r->t[token];
+    const char *p = r->js + t->start, *end = r->js + t->end;
+    const int negative = p < end && *p == '-';
+    if (negative) ++p;
+    if (p == end || end-p > 5 || (*p == '0' && p+1 < end)) return INT32_MIN;
+    int value = 0;
+    for (; p < end; ++p) {
+        if (*p < '0' || *p > '9') return INT32_MIN;
+        value = value*10 + (*p-'0');
+    }
+    return negative ? -value : value;
+}
+
+static int shot_vector(const reader *r, int a, int16_t *dest, int count) {
+    if (a < 0 || a >= r->n || r->t[a].type != JSMN_ARRAY || r->t[a].size != count) return 0;
+    for (int k = 0; k < count; ++k) {
+        const int v = shot_integer(r,a+1+k);
+        if (v < INT16_MIN || v > INT16_MAX) return 0;
+        dest[k] = (int16_t)v;
+    }
+    return 1;
+}
+
+static void read_actor_shot(reader *r, int cut, int obj, int c) {
+    acr_gen1_mspec *s = r->s;
+    acr_gen1_actor_shot *a = &s->shot[c];
+    const int anim = shot_integer(r,get(r,obj,"animation"));
+    const int ticks = shot_integer(r,get(r,cut,"ticks"));
+    int16_t record;
+    if (r->bad || ticks < 1 || ticks > UINT16_MAX || shot_integer(r,get(r,cut,"n")) != s->cut[c].n ||
+        !shot_vector(r,get(r,cut,"takes"),&record,1) || get(r,cut,"sections") >= 0 ||
+        get(r,cut,"hook_does") >= 0 || s->cut[c].moves > 1) {
+        fail(r,"actor_shot requires one placement, valid timing and no stage or hook actions");
+        return;
+    }
+    if (record < 4 || record > 255 || anim < 0 || anim >= 64 ||
+        !shot_vector(r,get(r,obj,"eye"),a->eye,3) || !shot_vector(r,get(r,obj,"aim"),a->aim,3) ||
+        (a->eye[0] == a->aim[0] && a->eye[2] == a->aim[2])) {
+        fail(r,"invalid actor_shot placement, animation or camera");
+        return;
+    }
+    const int moves = get(r,cut,"moves");
+    if (moves >= 0) {
+        int16_t xyz[3], rot[3];
+        const int move = moves+1, rotation = get(r,move,"rotation");
+        if (r->t[moves].type != JSMN_ARRAY || r->t[moves].size != 1 ||
+            shot_integer(r,get(r,move,"placement")) != record ||
+            !shot_vector(r,get(r,move,"put_at"),xyz,3) ||
+            (rotation >= 0 && (!shot_vector(r,rotation,rot,3) || rot[0] || rot[2]))) {
+            fail(r,"actor_shot requires one literal destination and yaw-only rotation");
+            return;
+        }
+    }
+    const int radio = get(r,cut,"radio");
+    if (radio >= 0 && (r->t[radio].type != JSMN_ARRAY || r->t[radio].size != s->cut[c].radios)) {
+        fail(r,"invalid actor_shot radio track");
+        return;
+    }
+    int key = radio+1;
+    for (int j = 0; j < s->cut[c].radios; ++j, key = skip(r,key)) {
+        const int frame = shot_integer(r,get(r,key,"tick")), line = shot_integer(r,get(r,key,"line"));
+        if (frame < 0 || frame >= ticks || frame > INT16_MAX || line < 0 || line >= ACR_GEN1_MSPEC_LINES) {
+            fail(r,"invalid actor_shot radio key");
+            return;
+        }
+    }
+    if (get(r,obj,"travel") >= 0) {
+        if (!tok_is(r,get(r,obj,"travel"),"linear") || s->cut[c].moves != 1 ||
+            s->num[s->cut[c].move_first+1] != ACR_GEN1_MSPEC_PUT_AT) {
+            fail(r,"linear actor_shot requires one literal destination");
+            return;
+        }
+        a->travel = 1;
+    }
+    const int sound = get(r,obj,"sound");
+    if (sound >= 0) {
+        int16_t cue[4];
+        if (!shot_vector(r,sound,cue,4) || cue[0] != 11 || cue[1] < 1 || cue[1] > 127 ||
+            cue[2] <= 0 || cue[3] < cue[2]) {
+            fail(r,"invalid actor_shot boost sound");
+            return;
+        }
+        a->sound = (uint8_t)cue[0];
+        a->volume = (uint8_t)cue[1];
+        a->cut = (uint16_t)cue[2];
+        a->fade = (uint16_t)cue[3];
+    }
+    a->record = (uint8_t)record;
+    a->animation = (uint8_t)anim;
+}
 
 int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char *err, size_t err_size) {
     memset(out, 0, sizeof *out);
@@ -749,6 +868,23 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
                 }
             }
             out->cut[out->cuts].hook_acts = (uint8_t)(out->acts - out->cut[out->cuts].hook_first);
+            const int shot = get(&r,k,"actor_shot");
+            if (shot >= 0) read_actor_shot(&r,k,shot,out->cuts);
+            const int before=get(&r,k,"before_start");
+            const int held=before>=0 && tok_is(&r,before,"held_radio");
+            if (held || (before>=0 && tok_is(&r,before,"radio"))) {
+                const int c=out->cuts;
+                if (out->no_start || out->intro_radio || out->held_intro || !out->cut[c].ticks ||
+                    out->shot[c].record || (!held && out->cut[c].count) ||
+                    out->cut[c].moves || out->cut[c].secs || out->cut[c].hook_acts)
+                    fail(&r,"before_start allows only radio and takes with a normal start");
+                for (int j=0;j<out->cut[c].radios;++j) {
+                    const int at=out->num[out->cut[c].radio_first+2*j];
+                    if (at<0 || at>=out->cut[c].ticks) fail(&r,"intro line outside film");
+                }
+                if (held) out->held_intro=(uint8_t)(c+1);
+                else out->intro_radio=(uint8_t)(c+1);
+            }
             ++out->cuts;
         }
     }
@@ -1284,6 +1420,12 @@ static int cond(acr_gen1_battle *b, int ci) {
         for(int i=0;i<3;++i) if(p[i]<box->lo[i] || p[i]>box->hi[i]) return 0;
         return 1;
     }
+    case ACR_MSC_PLACEMENT_BELOW_Y: {
+        const acr_gen1_unit *u = unit_of(b, c->a);
+        /* Disc object +0x0A is a whole world coordinate, positive down. */
+        return u && u->active && !u->down && u->wait == ACR_GEN1_WAIT_NONE &&
+               u->y >= (c->b + 1) * 64;
+    }
     case ACR_MSC_PLAYER_BELOW_Y: {
         int32_t p[3];
         return player_at(b, p) && p[1] > c->a;
@@ -1434,6 +1576,46 @@ static void carrier_step(acr_gen1_unit *ship, unsigned tick, int enemy) {
     }
 }
 
+
+/* US 065 800A409C, tracks 800AA9C4 and 800AAA44. Reconstruct at most
+ * 370 passes from immutable placements. Rendering twice, dropping frames
+ * or restoring a replay therefore needs no camera history. The convoy
+ * stays parked until control. Filter in game axes before mirroring. */
+int acr_gen1_convoy_camera(const acr_gen1_battle *b, int eye[3], int look[3]) {
+    const acr_gen1_mission *m=&b->mission;
+    const acr_gen1_mspec_run *r=&m->run;
+    if (!r->on || !r->frozen || !r->tick || r->tick>380 || r->skip_start ||
+        r->carrier_record!=15 || !m->spec || m->spec->ours || m->spec->slot!=13 ||
+        strcmp(m->spec->game,"moa") || !m->sections || !m->sections->point[26].used) return 0;
+    const acr_gen1_unit *truck=NULL, *ship=NULL;
+    for (int i=0; i<b->units; ++i) {
+        if (b->unit[i].record==5) truck=&b->unit[i];
+        if (b->unit[i].record==15) ship=&b->unit[i];
+    }
+    if (!truck || truck->down || !ship || ship->down || !ship->active) return 0;
+    acr_gen1_unit flight=*ship;
+    flight.x=ship->home_x;
+    flight.y=ship->home_y;
+    flight.z=ship->home_z;
+    flight.yaw=ship->home_yaw;
+    look[0]=ACR_GX(truck->home_x/64);
+    look[1]=truck->home_y/64;
+    look[2]=truck->home_z/64;
+    for (unsigned t=0; t<r->tick && t<370; ++t) {
+        carrier_step(&flight,t<100 ? 0 : t-100,0);
+        const int p[]={ACR_GX(flight.x/64),flight.y/64,flight.z/64};
+        static const int follow[]={-750,-300,0}, pan[]={2000,-1500,-1500};
+        for (int k=0;k<3;++k) {
+            if (t<200) eye[k]=p[k]+follow[k];
+            else if (t<300) eye[k]+=(int16_t)(p[k]+pan[k]-eye[k])>>5;
+            if (t>=100) {
+                const int target=t<220 ? m->sections->point[26].pos[k] : p[k];
+                look[k]+=(int16_t)(target-look[k])>>5;
+            }
+        }
+    }
+    return 1;
+}
 static void mission_insertion(acr_gen1_battle *b, acr_gen1_unit *ship) {
     acr_gen1_mission *m = &b->mission;
     const unsigned tick = m->run.tick;
@@ -1471,21 +1653,28 @@ static void mission_insertion(acr_gen1_battle *b, acr_gen1_unit *ship) {
     }
 }
 
-/* Advance the skipped entrance film's carrier to its last key pose.
- * Placement 5 otherwise starts at the off-map approach coordinate. */
-static void cannon_tollkeeper(acr_gen1_battle *b, int ticks) {
-    acr_gen1_unit *ship = unit_of(b, 4), *boss = unit_of(b, 5);
-    if (!ship || !ship->active || !boss || boss->down) return;
-    for (int t = 0; t < ticks; ++t) {
-        carrier_step(ship, (unsigned)t, 1);
-        if (t >= 280 && t < 295) {
-            spawn(boss);
-            boss->x = boss->px = ship->x;
-            boss->z = boss->pz = ship->z;
-            boss->y = boss->py = ship->y + 2 * (t - 279) * (t - 278) * 64;
-        }
+/* US 015 film 1. Record 4 flies its own velocity table while the
+ * mission clock and combat wait. Record 5 detaches after 15 passes. */
+static void tollkeeper_pass(acr_gen1_battle *b) {
+    acr_gen1_mission *m=&b->mission;
+    acr_gen1_unit *ship=unit_of(b,4), *boss=unit_of(b,5);
+    const unsigned t=m->timer;
+    if (!ship || !ship->active || ship->down || !boss || boss->down) {
+        m->phase=0;
+        return;
     }
-    ship->age = (uint16_t)ticks;
+    carrier_step(ship,t,1);
+    ship->age=++m->timer;
+    if (t>=280 && t<295) {
+        spawn(boss);
+        boss->x=boss->px=ship->x;
+        boss->z=boss->pz=ship->z;
+        boss->y=boss->py=ship->y+2*((int)t-279)*((int)t-278)*64;
+    }
+    if (m->timer==ACR_TOLLKEEPER_PASSES) {
+        m->phase=0;
+        say(m,98,0);
+    }
 }
 
 static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a);
@@ -1529,17 +1718,60 @@ static void cut_moves(acr_gen1_battle *b, int c) {
     }
 }
 
+static void cut_takes(acr_gen1_battle *b, const acr_gen1_mspec *s, int c) {
+    for (int k = 0; k < s->cut[c].count; ++k) {
+        const int record = s->num[s->cut[c].first + k];
+        if (record >= 4) spawn(unit_of(b,record));
+    }
+}
+
+static void cut_radio(acr_gen1_mission *m, int c, unsigned frame) {
+    const acr_gen1_mspec *s = m->spec;
+    for (int j = 0; j < s->cut[c].radios; ++j) {
+        const int16_t *line = &s->num[s->cut[c].radio_first + 2*j];
+        if (frame == (unsigned)line[0]) say(m,line[1],0);
+    }
+}
+
+static void actor_pass(acr_gen1_battle *b) {
+    acr_gen1_mission *m = &b->mission;
+    acr_gen1_mspec_run *r = &m->run;
+    const int c = r->actor_cut - 1;
+    if (r->radio >= 0 && r->radio_left && !--r->radio_left) radio_next(m);
+    ++r->actor_tick;
+    if (!acr_gen1_film_actor(b,NULL)) {
+        r->actor_cut = 0;
+        r->film_phase = 0;
+        /* A trailing thaw belongs to the release, before the first
+         * live combat step. Other continuations keep their radio wait. */
+        if (r->film_ev >= 0) {
+            const acr_gen1_mspec_event *ev = &m->spec->ev[r->film_ev];
+            const acr_gen1_mspec_act *a = &m->spec->act[ev->first_act + r->film_k];
+            if (r->film_k + 1 == ev->acts && a->op == ACR_MSA_THAW) {
+                r->film_ev = -1;
+                run_action(b, a);
+            }
+        }
+        return;
+    }
+    cut_radio(m,c,r->actor_tick);
+}
+
 static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     acr_gen1_mission *m = &b->mission;
     const acr_gen1_mspec *s = m->spec;
     acr_gen1_mspec_run *run = &m->run;
     switch (a->op) {
-    case ACR_MSA_MESSAGE: say(m, a->a, a->b); break;
+    case ACR_MSA_MESSAGE:
+        /* The arrival line follows film 1 in the event. */
+        if (a->a!=98 || !acr_gen1_tollkeeper_film(b)) say(m,a->a,a->b);
+        break;
     case ACR_MSA_SPAWN:
         for (int k = 0; k < a->count; ++k) spawn(unit_of(b, s->num[a->first + k]));
         break;
     case ACR_MSA_CUTSCENE:
-        /* Skipped (mission-spec.md 3.8): what it takes is made at once, its
+        /* Unless a timed track takes over, use the skip path (3.8).
+         * What it takes is made at once, its
          * radio lines are said in order (the message boxes queue them: they
          * show one after another once control starts, where the game shows
          * them over the film), and its map section commands are sent, each
@@ -1547,8 +1779,35 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
          * the hatch opens and the lift comes up with the player on it). */
         for (int c = 0; c < s->cuts; ++c) {
             if (s->cut[c].n != a->a) continue;
-            for (int k = 0; k < s->cut[c].count; ++k)
-                if (s->num[s->cut[c].first + k] >= 4) spawn(unit_of(b, s->num[s->cut[c].first + k]));
+            /* FDAT 095 calls only films 0–3. Let this hook finish,
+             * then hold the lift and its control countdown between ticks. */
+            if (!s->ours && s->slot==19 && !strcmp(s->game,"moa") && a->a<4 &&
+                s->cut[c].ticks && s->cut[c].radios && !s->cut[c].count &&
+                !s->cut[c].secs && !s->cut[c].moves && !s->cut[c].hook_acts) {
+                run->finale_cut=(uint8_t)(c+1);
+                run->finale_tick=run->film_phase=0;
+                cut_radio(m,c,0);
+                break;
+            }
+            /* The pre-start clock already handled both takes and radio. */
+            if (s->held_intro == c+1 && !run->skip_start) break;
+            cut_takes(b,s,c);
+            if (s->held_intro == c+1) break;
+            if (s->shot[c].record) {
+                const acr_gen1_unit *actor = unit_of(b,s->shot[c].record);
+                if (actor && actor->active && !actor->down) {
+                    /* Capture the live placement before committing its
+                     * final move. Only the film samples the path between. */
+                    run->actor_from[0] = (int16_t)ACR_GX(actor->x/64);
+                    run->actor_from[1] = (int16_t)(actor->y/64);
+                    run->actor_from[2] = (int16_t)(actor->z/64);
+                    cut_moves(b,c);
+                    run->actor_cut = (uint8_t)(c+1);
+                    run->actor_tick = run->film_phase = 0;
+                    cut_radio(m,c,0);
+                    break;
+                }
+            }
             for (int k = 0; k < s->cut[c].radios; ++k) say(m, s->num[s->cut[c].radio_first + 2 * k + 1], 0);
             for (int k = 0; k < s->cut[c].secs; ++k) {
                 const int16_t *w = &s->num[s->cut[c].sec_first + 3 * k];
@@ -1558,8 +1817,14 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
              * HQ), then what its hook did on the way (m14: one volley at
              * film tick 178), at once (owner decision 2026-12-03). */
             cut_moves(b, c);
-            if (s->slot == 3 && !s->ours && !strcmp(s->game, "moa") && a->a == 1)
-                cannon_tollkeeper(b, s->cut[c].ticks);
+            if (s->slot==3 && !s->ours && !strcmp(s->game,"moa") && a->a==1 &&
+                s->cut[c].ticks==ACR_TOLLKEEPER_PASSES) {
+                const acr_gen1_unit *ship=unit_of(b,4), *boss=unit_of(b,5);
+                if (ship && ship->active && !ship->down && boss && !boss->down) {
+                    m->phase=1;
+                    m->timer=0;
+                }
+            }
             for (int k = 0; k < s->cut[c].hook_acts; ++k) run_action(b, &s->act[s->cut[c].hook_first + k]);
         }
         break;
@@ -1574,6 +1839,10 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         acr_gen1_unit *u=unit_of(b,a->a);
         if(u && u->wait==ACR_GEN1_WAIT_HIDDEN && !u->down && u->ap>0) {
             u->wait=ACR_GEN1_WAIT_SHOWN; u->active=0; m->phase=1; m->timer=0;
+            /* The native climb replaces film 3. Keep its opening line
+             * without taking record 6 out of the scripted climb. */
+            for (int c=0; c<s->cuts; ++c)
+                if (s->cut[c].n==3) cut_radio(m,c,0);
         }
         break;
     }
@@ -1597,7 +1866,10 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     case ACR_MSA_UNLOCK:
         for (int k = 0; k < a->count; ++k) {
             const int d = acr_gen1_door_find(&b->gim, s->num[a->first + k]);
-            if (d >= 0) b->gim.door[d].radio = 0;   /* the locked line cleared: the door works */
+            if (d >= 0) {
+                b->gim.door[d].radio = 0;
+                if (a->c) b->gim.door[d].stays_open = (uint8_t)(a->c - 1);
+            }
             if (a->b) acr_gen1_door_lock(&b->gim, s->num[a->first + k], 0);   /* "pieces": the parts moving with it too */
         }
         if (a->a) say(m, a->a, 0);
@@ -1640,17 +1912,24 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         if (!ss || a->b < 0 || a->b >= ACR_GEN1_POINTS || a->c < 0 || a->c >= ACR_GEN1_POINTS ||
             !ss->point[a->b].used || !ss->point[a->c].used || !a->first)
             break;
+        memset(&run->fall, 0, sizeof run->fall);
         run->fall.on = 1;
+        run->fall.launch = run->tick;
         run->fall.model = (uint8_t)a->a;
         for (int k = 0; k < 3; ++k) { run->fall.from[k] = ss->point[a->b].pos[k]; run->fall.to[k] = ss->point[a->c].pos[k]; }
         run->fall.ticks = run->fall.left = a->first;
         run->fall.speed = a->d > 0 ? a->d : 128;
+        if (s->slot == 4 && !s->ours && !strcmp(s->game, "moa") && s->intro_radio &&
+            !run->skip_start && a->a == 72 && a->b == 6 && a->c == 5)
+            run->fall.meteor = (uint8_t)acr_gen1_film_velocity(run->fall.from, run->fall.to,
+                                                             (unsigned)run->fall.speed, run->fall.step);
         break;
     }
     case ACR_MSA_FREEZE:
+    case ACR_MSA_THAW:
         for (int k = 0; k < a->count; ++k) {
             acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
-            if (u) u->frozen = 1;
+            if (u) u->frozen = a->op == ACR_MSA_FREEZE;
         }
         break;
     case ACR_MSA_STREAKS: {
@@ -1709,6 +1988,13 @@ static void run_actions(acr_gen1_battle *b, int e, int k) {
     for (; k < ev->acts; ++k) {
         const acr_gen1_mspec_act *a = &s->act[ev->first_act + k];
         run_action(b, a);
+        if (m->run.actor_cut) {
+            if (k + 1 < ev->acts) {
+                m->run.film_ev = (int8_t)e;
+                m->run.film_k = (uint8_t)(k+1);
+            }
+            return;
+        }
         if (a->op != ACR_MSA_CUTSCENE || !film_has_radio(s, a->a)) continue;
         for (int l = k + 1; l < ev->acts; ++l) {
             const acr_gen1_mspec_act *n = &s->act[ev->first_act + l];
@@ -1762,6 +2048,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
     if (!spec) return;
     acr_gen1_mspec_run *run = &m->run;
     run->on = 1;
+    if (spec->held_intro) run->intro_left=spec->cut[spec->held_intro-1].ticks;
     run->control_at = -1;
     run->radio = -1;
     run->film_ev = -1;
@@ -1943,7 +2230,7 @@ void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {
 
 int acr_gen1_mspec_frozen(const acr_gen1_battle *b) {
     const acr_gen1_mspec_run *run = &b->mission.run;
-    return run->on && (run->frozen || run->hold);
+    return run->on && (run->frozen || run->hold || acr_gen1_marine_film(b) || acr_gen1_film_holds_combat(b));
 }
 
 int acr_gen1_mspec_pad_locked(const acr_gen1_battle *b) {
@@ -2073,6 +2360,24 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     acr_gen1_mspec_run *run = &m->run;
     const acr_gen1_mspec *s = m->spec;
     if (!run->on || !s) return;
+    if (run->finale_cut) {
+        const int c=run->finale_cut-1;
+        if (run->radio >= 0 && run->radio_left && !--run->radio_left) radio_next(m);
+        if (++run->finale_tick < s->cut[c].ticks) cut_radio(m,c,run->finale_tick);
+        else run->finale_cut=0;
+        return;
+    }
+    if (run->intro_left && !run->skip_start) {
+        const int c=s->held_intro-1;
+        const unsigned frame=s->cut[c].ticks-run->intro_left;
+        if (!frame) cut_takes(b,s,c);
+        cut_radio(m,c,frame);
+        if (run->radio >= 0 && run->radio_left && !--run->radio_left) radio_next(m);
+        --run->intro_left;
+        return;
+    }
+    if (run->actor_cut) { actor_pass(b); return; }
+    if (acr_gen1_tollkeeper_film(b)) { tollkeeper_pass(b); return; }
     /* Start sequence (0x8009105C). The start's COM line has rank 0
      * (0x800910EC..0x80091104: 0x80058B1C(0, 0, 151)). */
     const int cannon = s->slot == 3 && !s->ours && !strcmp(s->game, "moa");
@@ -2080,9 +2385,14 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     acr_gen1_unit *carrier = record >= 0 && !s->ours && !strcmp(s->game, "moa") ? unit_of(b, record) : NULL;
     if (carrier && carrier->type == (cannon ? 1 : 4) && !run->skip_start) mission_insertion(b, carrier);
     else if (!s->no_start && !run->skip_start) {
-        if (run->tick == 0) { run->frozen = 1; say(m, ACR_GEN1_MSPEC_START_LINE, 0); }
-        if (run->tick == ACR_GEN1_MSPEC_START_SOUND) post(run, ACR_MSO_SOUND, ACR_GEN1_MSPEC_SOUND_START);
-        if (run->tick == ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }
+        /* A radio-only film can run before the standard start. Mission
+         * events keep the original load clock for its effects. */
+        const int c=(int)s->intro_radio-1;
+        const unsigned start=c>=0 ? s->cut[c].ticks : 0;
+        if (run->tick<start) cut_radio(m,c,run->tick);
+        if (run->tick == start) { run->frozen = 1; say(m, ACR_GEN1_MSPEC_START_LINE, 0); }
+        if (run->tick == start+ACR_GEN1_MSPEC_START_SOUND) post(run, ACR_MSO_SOUND, ACR_GEN1_MSPEC_SOUND_START);
+        if (run->tick == start+ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }
     }
     if (run->radio >= 0 && run->radio_left && !--run->radio_left) radio_next(m);
     if (cannon) {
@@ -2091,7 +2401,16 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     }
     if (run->hold) --run->hold;
     if (run->ignore_pad) --run->ignore_pad;
-    if (run->fall.on && run->fall.left && !--run->fall.left) run->fall.on = 0;   /* it has landed */
+    if (run->fall.on && run->fall.left) {
+        --run->fall.left;
+        int32_t at[3];
+        if (acr_gen1_meteor_contact(b, at)) {
+            run->fall.on = 0;
+            run->fall.contact = run->tick;
+            memcpy(run->fall.center, at, sizeof at);
+            post(run, ACR_MSO_SOUND, 7);
+        } else if (!run->fall.left) run->fall.on = 0;
+    }
     /* Respawning placements (flag 0x10) whose explosion is over come back. */
     for (int u = 0; u < b->units; ++u)
         if ((b->unit[u].pflags & ACR_GEN1_RECORD_RESPAWN) && b->unit[u].record >= 4 && b->unit[u].down && !b->unit[u].active)
@@ -2174,7 +2493,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
                 run->idle[e] < 0xFFFF)
                 ++run->idle[e];
     /* Every-tick hooks stop once an ending is requested (M+0x0C & 0x381). */
-    if (!m->end_ticks && run->film_ev < 0)
+    if (!m->end_ticks && run->film_ev < 0 && !run->actor_cut)
         for (int e = 0; e < s->events; ++e) {
             const acr_gen1_mspec_event *ev = &s->ev[e];
             if (ev->once && ((run->fired >> e) & 1)) continue;
@@ -2182,7 +2501,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
             if (!((run->fired >> e) & 1)) run->fired_at[e] = run->tick;
             run->fired |= 1u << e;
             run_actions(b, e, 0);
-            if (m->end_ticks || run->film_ev >= 0) break;
+            if (m->end_ticks || run->film_ev >= 0 || run->actor_cut) break;
         }
     else if (run->used_point >= 0)
         /* A pickup used while the mission is ending: the part is still
@@ -2269,9 +2588,14 @@ int acr_gen1_mspec_fall(const acr_gen1_battle *b, float a, float pos[3], int *sl
     const float len = (float)len_i;
     if (len < 1.0f) return 0;
     float back = ((float)run->fall.left - a) * (float)run->fall.speed;
-    if (back < 0) back = 0;
-    if (back > len) back = len;
-    for (int k = 0; k < 3; ++k) pos[k] = (float)run->fall.to[k] + d[k] * back / len;
+    if (run->fall.meteor) {
+        const float age = (float)(run->fall.ticks - run->fall.left) + a;
+        for (int k = 0; k < 3; ++k) pos[k] = run->fall.from[k] + age * run->fall.step[k];
+    } else {
+        if (back < 0) back = 0;
+        if (back > len) back = len;
+        for (int k = 0; k < 3; ++k) pos[k] = (float)run->fall.to[k] + d[k] * back / len;
+    }
     *slot = run->fall.model;
     for (int k = 0; k < 3; ++k) dir[k] = -d[k] / len;
     return 1;

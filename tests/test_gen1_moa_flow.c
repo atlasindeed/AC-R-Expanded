@@ -120,12 +120,12 @@ int main(void) {
     acr_gen1_moa_after_mission(&s, 1, 1, &g);
     CHECK(s.chapter == 22 && g.credits == 0);
 
-    /* A complete campaign state-machine route from a fresh record. The
-     * final pair is settled only once, on Factory, after the final victory. */
-    {
+    /* Exercise the state machine through each mutually exclusive chapter 4
+     * contract. The final pair is settled once, on Factory. */
+    for (int choice = 8; choice <= 14; choice += 3) {
         acr_gen1_moa_story route = {0};
         acr_gen1_moa_marks marks = {0};
-        const int slots[] = {0, 2, 7, 4, 8, 1, 5, 6, 3, 10, 15, 9, 17, 12, 16, 18};
+        const int slots[] = {0, 2, 7, 4, choice, 1, 5, 6, 3, 10, 15, 9, 17, 12, 16, 18};
         int rank = 50;
         for (unsigned i = 0; i < sizeof slots / sizeof slots[0]; ++i) {
             const int slot = slots[i];
@@ -138,6 +138,12 @@ int main(void) {
                 else acr_gen1_moa_after_arena(&route, rank, 0);
             }
             CHECK(acr_gen1_moa_offered(&route, &t, marks, slot));
+            if (slot == choice) {
+                CHECK(route.chapter == 4 && offered_count(&route, &t, marks) == 3);
+                acr_gen1_moa_after_mission(&route, 0, rank, &g);
+                marks[slot] |= ACR_GEN1_MISSION_FAILED_BIT;
+                CHECK(route.chapter == 4 && acr_gen1_moa_offered(&route, &t, marks, slot));
+            }
             if (slot == ACR_GEN1_MOA_FACTORY) {
                 CHECK(route.chapter == 21 && acr_gen1_moa_chain(slot, 1) == ACR_GEN1_MOA_FINAL);
                 CHECK(!acr_gen1_moa_ending_pending(&route, marks));
@@ -147,6 +153,11 @@ int main(void) {
             }
             marks[slot] |= 2;
             acr_gen1_moa_after_mission(&route, 1, rank, &g);
+            if (slot == choice) {
+                CHECK(route.chapter == 5 && g.credits == 50000 && g.owned_part == 247);
+                for (int k = 8; k <= 14; k += 3)
+                    CHECK(!acr_gen1_moa_offered(&route, &t, marks, k));
+            }
         }
         CHECK(route.chapter == 22 && acr_gen1_moa_ending_pending(&route, marks));
         acr_gen1_moa_finish(&route);
@@ -293,7 +304,24 @@ int main(void) {
         CHECK(!acr_gen1_moa_seraph_enhanced(&r, 0));
         CHECK(acr_gen1_moa_seraph_enhanced(&r, 1));
         acr_gen1_mission_book(&r, "MOA-18", 0);
+        /* A failed chained finale survives reload. The retry must clear
+         * Factory again, and every earlier story mark still matters. */
+        char retry_save[8192];
+        size_t written=acr_gen1_mission_record_write(&r,retry_save,sizeof retry_save);
+        CHECK(written && written<sizeof retry_save);
+        memset(&r,0,sizeof r);
+        acr_gen1_mission_record_read(&r,retry_save);
+        CHECK(r.failures==1 && r.successes==18);
+        CHECK(acr_gen1_mission_flags(&r,"MOA-18")==ACR_GEN1_MISSION_FAILED_BIT);
         CHECK(!acr_gen1_moa_seraph_enhanced(&r, 0));
+        CHECK(acr_gen1_moa_seraph_enhanced(&r, 1));
+        for (int i=0;i<r.n;++i) {
+            if (!strcmp(r.id[i],"MOA-18")) continue;
+            const uint8_t prior=r.flags[i];
+            r.flags[i]=ACR_GEN1_MISSION_BEFORE_BIT;
+            CHECK(!acr_gen1_moa_seraph_enhanced(&r, 1));
+            r.flags[i]=prior;
+        }
         acr_gen1_mission_book(&r, "MOA-18", 1);
         CHECK(acr_gen1_moa_seraph_enhanced(&r, 0));
         for (int i = 0; i < r.n; ++i) if (!strcmp(r.id[i], "MOA-07")) r.flags[i] = ACR_GEN1_MISSION_BEFORE_BIT;

@@ -1,4 +1,6 @@
 #include "acr_gen1_battle.h"
+#include "acr_gen1_marine.h"
+#include "acr_gen1_film.h"
 #include "acr_gen1_roster.h"
 #include "acr_gen1_pose.h"
 #include "acr_gen1_stage.h"
@@ -329,7 +331,12 @@ void acr_gen1_battle_retarget_acts(acr_gen1_battle *b, const acr_gen1_actions ac
     /* Everything that can be aimed at: the fighters, then the units. */
     int all[ACR_GEN1_MAX_FIGHTERS + ACR_GEN1_MAX_UNITS], na = 0;
     for (int j = 0; j < n; ++j) all[na++] = j;
-    for (int u = 0; u < b->units; ++u) if (b->unit[u].active && !b->unit[u].ghost) all[na++] = ACR_GEN1_UNIT(u);
+    /* A staged opponent must not charge the sight during a scripted hold.
+     * A stationary target in a live fight remains eligible. */
+    const int script_hold = acr_gen1_mspec_frozen(b);
+    for (int u = 0; u < b->units; ++u)
+        if (b->unit[u].active && !b->unit[u].ghost && !(script_hold && b->unit[u].frozen))
+            all[na++] = ACR_GEN1_UNIT(u);
     for (int i = 0; i < n; ++i) {
         acr_gen1_fighter *f = &b->f[i];
         const int old = b->targeted ? acr_gen1_battle_target_any(b, i) : -1;   /* first pick: nothing held */
@@ -2952,6 +2959,21 @@ static void fighters_fence(acr_gen1_battle *b) {
 
 void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const acr_gen1_actions act[]) {
     const int n = acr_gen1_battle_fighters(b);
+    /* Held film shots own their fractional clock. A 60 Hz cut
+     * cannot change which simulation step runs the next combat tick. */
+    if (acr_gen1_film_holds_combat(b)) {
+        acr_gen1_mspec_run *r = &b->mission.run;
+        unsigned passes = 1;
+        if (b->step_rate && b->gen1_rate) {
+            const unsigned elapsed = (unsigned)r->film_phase + b->gen1_rate;
+            passes = elapsed / b->step_rate;
+            r->film_phase = (uint16_t)(elapsed % b->step_rate);
+        }
+        for (unsigned k = 0; k < passes && acr_gen1_film_holds_combat(b); ++k)
+            acr_gen1_mission_tick(b);
+        if (!acr_gen1_film_holds_combat(b)) r->film_phase = 0;
+        return;
+    }
     /* Gen 1 ticks that fall in this step, and how far the shown ACs are
      * from the tick before to the latest. */
     int ticks = 1;
@@ -2962,6 +2984,12 @@ void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const a
         b->tick_phase %= b->step_rate;
         num = b->tick_phase;
         den = b->step_rate;
+    }
+    /* Film 3 advances the stage and its scripted actor only. Preserve
+     * player inertia, attacks in flight and weapon timers until release. */
+    if (acr_gen1_marine_film(b)) {
+        units_step(b, ticks);
+        return;
     }
     int64_t was[ACR_GEN1_MAX_FIGHTERS][2];   /* where each AC stood before this step (bodies_step) */
     for (int i = 0; i < n && i < ACR_GEN1_MAX_FIGHTERS; ++i) { was[i][0] = b->f[i].ac.x; was[i][1] = b->f[i].ac.z; }
@@ -3450,7 +3478,7 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake);
 /* 035 800A2350 and 065 800A30EC. Facing turns separately from
  * the normalized displacement sent to the mover (EXE 80014714). */
 int acr_gen1_unit_route_step(acr_gen1_unit *u, const acr_gen1_stage *stage, const int16_t point[3], unsigned speed) {
-    if (!speed || !u->active || u->down || u->ap <= 0) return 0;
+    if (!speed || u->frozen || !u->active || u->down || u->ap <= 0) return 0;
     u->px=u->x; u->py=u->y; u->pz=u->z;
     if (stage) {
         const int32_t pos[3]={u->x/64,u->y/64-200,u->z/64};

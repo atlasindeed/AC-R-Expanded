@@ -46,7 +46,7 @@ void ui_select(float x, float y, float w, float h);
  * holds the fight clock under it), 2 the card on the way back to the hub
  * (it only covers the first frames; nothing is held), 3 the hub's opening
  * (a monitor powering on, back to the main menu after a mission), 0 a short fade. */
-void ui_transition_start(int to_fight, uint64_t now_ms);
+void ui_transition_start(int to_fight, uint64_t now_ms, int nest);
 /* Into a fight: something is still loading at `now_ms` (the card stays up a
  * second past the last call). Slow frames under the card count by themselves. */
 void ui_transition_busy(uint64_t now_ms);

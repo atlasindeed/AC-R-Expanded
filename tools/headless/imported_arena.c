@@ -208,8 +208,8 @@ int main(int argc,char **argv){
     if(!timed_objective&&strcmp(argv[8],"untimed")){
         fprintf(stderr,"invalid objective (expected timed or untimed)\n");return 2;
     }
-    if(argc>9&&!number(argv[9],"player defense",0,ACR_AI_DEFENSE_AUTO,&defense))return 2;
-    if(argc>10&&!number(argv[10],"foe defense",0,ACR_AI_DEFENSE_AUTO,&foe_defense))return 2;
+    if(argc>9&&!number(argv[9],"player defense",0,ACR_AI_DEFENSE_FUSE,&defense))return 2;
+    if(argc>10&&!number(argv[10],"foe defense",0,ACR_AI_DEFENSE_FUSE,&foe_defense))return 2;
     if(argc>11){
         const char *colon=strchr(argv[11],':');
         if(!colon||!decimal(argv[11],':',0,8,&arena)||!decimal(colon+1,'\0',1,255,&rank)){

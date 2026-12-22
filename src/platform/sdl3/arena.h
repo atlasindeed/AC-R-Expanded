@@ -39,6 +39,13 @@ int arena_reload(void);
 void arena_say(const char *t);
 /* Main menu > ARENA. */
 void arena_open(void);
+/* Run a process-only campaign check with an isolated desktop ladder.
+ * The callback can use normal mission hooks without writing arena.toml. */
+struct acr_gen1_arena;
+struct acr_gen1_arena_world;
+typedef int (*arena_campaign_check)(const char *, int, struct acr_gen1_arena *, struct acr_gen1_arena_world *);
+int arena_check_campaign(const char *root, int rate, arena_campaign_check check);
+
 /* A new game: every arena back to the start, saved. */
 void arena_new_game(void);
 /* The arena ranks as text (kept in each save file too, so a copied save

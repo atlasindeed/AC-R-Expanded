@@ -3,10 +3,15 @@
  "game": "moa",
  "slot": 13,
  "name": "Assault Transports",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m13.json",
  "module": {
-  "every_tick": "0x800A4FA0"
+  "every_tick": "0x800A4FA0",
+  "init": "0x800A4F14",
+  "event": "0x800A4F50",
+  "results": "0x800A4F0C",
+  "on_destroy": "0x800A4F0C",
+  "map_setup": "0x800A4F0C"
  },
  "player": {
   "start": {
@@ -95,6 +100,9 @@
    "id": "reinforce",
    "when": {
     "all": [
+     {
+      "ticks_after_control": 0
+     },
      {
       "left_below": 8
      },
@@ -192,6 +200,22 @@
    ],
    "once": true,
    "src": "ACG1PLUS mission research, US FDAT 065"
+  },
+  {
+   "id": "fade_in",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "do": [
+    {
+     "fade": {
+      "from": "black",
+      "ticks": 20
+     }
+    }
+   ],
+   "once": true,
+   "src": "ACG1PLUS carrier insertion survey"
   }
  ],
  "cutscenes": [],
@@ -210,7 +234,8 @@
   "objectives": "code",
   "events": "code (missions.md)",
   "units": "code (survey) + data",
-  "player": "guess"
+  "player": "guess",
+  "hooks": "ACG1PLUS PR 74, moa-m13.json (US). Native timing and film substitutions documented in M91BA."
  },
  "routes": [
   {

@@ -3,10 +3,15 @@
   "game": "moa",
   "slot": 19,
   "name": "Final Mission",
-  "detail": "outline",
+  "detail": "full",
   "data": "moa-m19.json",
   "module": {
-    "every_tick": "0x800A6B54"
+    "every_tick": "0x800A6B54",
+    "init": "0x800A6ACC",
+    "event": "0x800A6B4C",
+    "results": "0x800A6AC4",
+    "on_destroy": "0x800A6AC4",
+    "map_setup": "0x800A6AC4"
   },
   "player": {
     "start": {
@@ -113,6 +118,16 @@
       },
       "do": [
         {
+          "spawn": [
+            4
+          ]
+        },
+        {
+          "freeze": [
+            4
+          ]
+        },
+        {
           "hold_controls": 65535
         },
         {
@@ -123,6 +138,51 @@
             ],
             "cmd": 0
           }
+        }
+      ],
+      "once": true
+    },
+    {
+      "id": "cut0",
+      "when": {
+        "ticks_after": {
+          "event": "descent",
+          "ticks": 120
+        }
+      },
+      "do": [
+        {
+          "cutscene": 0
+        }
+      ],
+      "once": true
+    },
+    {
+      "id": "cut1",
+      "when": {
+        "ticks_after": {
+          "event": "descent",
+          "ticks": 180
+        }
+      },
+      "do": [
+        {
+          "cutscene": 1
+        }
+      ],
+      "once": true
+    },
+    {
+      "id": "cut2",
+      "when": {
+        "ticks_after": {
+          "event": "descent",
+          "ticks": 340
+        }
+      },
+      "do": [
+        {
+          "cutscene": 2
         }
       ],
       "once": true
@@ -180,14 +240,26 @@
       "once": true
     },
     {
+      "id": "cut3",
+      "when": {
+        "ticks_after": {
+          "event": "lift_blown",
+          "ticks": 120
+        }
+      },
+      "do": [
+        {
+          "cutscene": 3
+        }
+      ],
+      "once": true
+    },
+    {
       "id": "radio_ready",
       "when": {
         "all": [
           {
-            "ticks_after": {
-              "event": "lift_blown",
-              "ticks": 120
-            }
+            "after_event": "cut3"
           },
           {
             "radio_idle": true
@@ -211,13 +283,13 @@
       },
       "do": [
         {
-          "spawn": [
+          "thaw": [
             4
           ]
         }
       ],
       "once": true,
-      "src": "ACG1PLUS: release after radio delay"
+      "src": "Resume placement 4 after the radio wait. Preserve existing native enemy state."
     },
     {
       "id": "boss_down",
@@ -279,21 +351,25 @@
     {
       "n": 0,
       "ticks": 120,
+      "radio": [{"tick": 10, "line": 115}],
       "takes": []
     },
     {
       "n": 1,
       "ticks": 80,
+      "radio": [{"tick": 5, "line": 116}],
       "takes": []
     },
     {
       "n": 2,
       "ticks": 96,
+      "radio": [{"tick": 10, "line": 117}],
       "takes": []
     },
     {
       "n": 3,
       "ticks": 130,
+      "radio": [{"tick": 10, "line": 118}],
       "takes": []
     },
     {
@@ -311,18 +387,16 @@
     "next_mission": null
   },
   "unsure": [
-    "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-    "Intro step order and which of the 5 cutscenes play where (cutscene 4, 310 ticks, maybe the ending).",
-    "Phase 11: Objective sequence only. Final boss bespoke movement, weapons and alternate difficulty not decoded; no original combat fidelity claim. Intro and ending cinematics skipped.",
-    "Phase 13: original weapons verified; ground/flight cycle and faster variant authored, not original transformation or AI.",
-    "R5 restores objective sequence only; weapon metadata is reference only; specialized Seraph controller pending.",
-    "M6: original lift endpoint, door closure and removal restored; films and explosion visuals omitted. Opening shaft doors at descent start is a native traversal adaptation."
+    "Boss movement, transformation and weapons approximate. Lift blast uses native particles at the lower endpoint.",
+    "M6: original lift endpoint, door closure and removal restored. Opening shaft doors at descent start is a native traversal adaptation.",
+    "M91AV: cue order and hook delays follow the ACG1PLUS slot 19 survey. Films 0–3 pause combat during camera and radio playback. The fifth track has no confirmed in-mission trigger. Boss controller and placement 0 remain approximations."
   ],
   "src": {
     "objectives": "code",
-    "events": "code (missions.md)",
+    "events": "ACG1PLUS mission 19 survey, every-tick hook 0x800A6B54",
     "units": "code (survey) + data",
-    "player": "guess"
+    "player": "guess",
+    "hooks": "ACG1PLUS PR 74, moa-m19.json (US). Native timing and film substitutions documented in M91BA."
   },
   "required_records": [
     4

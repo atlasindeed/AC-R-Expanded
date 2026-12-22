@@ -138,6 +138,27 @@ static void read_slots(map_file *m) {
     }
 }
 
+/* FDAT 207, 8005BB40. The last word in the 28-byte object header
+ * points to marker pairs. A posed unit uses the second vector (+8). */
+int acr_moa_unit_marker(const uint8_t *data, size_t size, unsigned slot, unsigned piece, int16_t point[3]) {
+    map_file m = {0};
+    if (!data || !point || !split(data, size, m.ch)) return 0;
+    read_slots(&m);
+    if (slot >= m.n_slots || m.slot_n[slot] < 12) return 0;
+    const uint8_t *unit_data = m.slot[slot];
+    const size_t len = m.slot_n[slot];
+    const uint32_t anim = u32(unit_data + 4);
+    if (anim < 8 || anim > len - 8) return 0;
+    const uint8_t *mesh = unit_data + anim + 8;
+    const size_t bytes = len - anim - 8;
+    const uint32_t objects = u32(mesh - 4);
+    if (objects > bytes / 28 || piece >= objects) return 0;
+    const uint32_t marker = u32(mesh + 28 * piece + 24);
+    if (marker < objects * 28 || marker > bytes - 16) return 0;
+    for (int i = 0; i < 3; ++i) point[i] = s16(mesh + marker + 8 + i * 2);
+    return 1;
+}
+
 static const acr_moa_vram *map_vram(map_file *m, const char *unpacked, unsigned map) {
     (void)unpacked; (void)map;
     if (!m->vram_tried) {

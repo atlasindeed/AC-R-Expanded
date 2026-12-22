@@ -40,7 +40,8 @@ int main(int argc, char **argv) {
         }
         int blocking = 0;
         for (int k = 0; k < s.notes; ++k) {
-            int cosmetic = 0;
+            /* M03 models 72-74 are drawn during the cannon film only. */
+            int cosmetic = !strcmp(game, "moa") && slot == 3 && !strcmp(s.note[k], "fx:extra_models");
             for (size_t c = 0; c < sizeof COSMETIC / sizeof COSMETIC[0]; ++c) cosmetic |= !strcmp(s.note[k], COSMETIC[c]);
             printf("  [%s%s]", s.note[k], cosmetic ? " (cosmetic)" : "");
             blocking += !cosmetic;

@@ -123,9 +123,9 @@
     8,
     9
    ],
-   "role": "none",
+   "role": "cutscene",
    "src": "data",
-   "note": "class 253 markers; the module's code does not name them (the film may: not read)"
+   "note": "Intro camera track references 7 to 8 (120), wait 20, then 8 to 9 (330). Aim track references point 5 for 470 ticks."
   },
   {
    "point": 10,
@@ -167,28 +167,23 @@
    },
    "once": true,
    "src": "code",
-   "note": "0x800A3C54-0x800A3D50: on the first pass (intro clock 0x800A9CDC = 0): a screen rectangle record (0x8005CCF0(0x160, 0x80, 0x20, 0x40, 0, 4, 1): the fade's, guess), cutscene 0 with code 0x300 (number 0; 0x100 = its own hook 0x800A3AB4 every film tick; 0x200 = keep the film's last camera), then message 0x8000 (10,000 damage) to the eight breakables of the first gimmick. ACR (2026-12-07, owner: the meteor never fell and left no crater): the film's meteorite is played, not skipped: its hook launches model 72 at film tick 150 from point 6 toward point 5 at 128 a tick (0x800A3AB4: the line made 128 long, 0x80014714, then 0x800A39CC), so it lands about 254 ticks later, when the hook's fade to white starts (film tick 400). Here it is seen for its last 200 ticks with the fight held (hold_controls), then the white fade, the crater, and the fade back",
+   "note": "US FDAT 020 0x800A3AB4 launches model 72 from point 6 at film tick 150. The radio track runs before the normal mission start.",
+   "do": []
+  },
+  {
+   "id": "meteor_launch",
+   "when": {"ticks_after_load": 150},
+   "once": true,
+   "src": "code",
    "do": [
-    {
-     "cutscene": 0,
-     "code": "0x300",
-     "flags": [
-      "hook",
-      "keep_camera"
-     ],
-     "hook": "0x800A3AB4"
-    },
     {
      "fall": {
       "model": 72,
       "from_point": 6,
       "to_point": 5,
       "speed": 128,
-      "ticks": 200
+      "ticks": 255
      }
-    },
-    {
-     "hold_controls": 250
     }
    ]
   },
@@ -197,7 +192,7 @@
    "when": {
     "ticks_after": {
      "event": "intro",
-     "ticks": 200
+     "ticks": 400
     }
    },
    "once": true,
@@ -217,7 +212,7 @@
    "when": {
     "ticks_after": {
      "event": "intro",
-     "ticks": 232
+     "ticks": 470
     }
    },
    "once": true,
@@ -410,6 +405,7 @@
    "n": 0,
    "code": "0x300",
    "ticks": 470,
+   "before_start": "radio",
    "takes": [],
    "played_by": "intro",
    "radio": [
@@ -432,6 +428,13 @@
     4
    ],
    "played_by": "regulon",
+   "actor_shot": {
+    "travel": "linear",
+    "eye": [-700, -250, 350],
+    "aim": [0, 0, 0],
+    "animation": 48,
+    "sound": [11, 100, 10000, 12000]
+   },
    "radio": [
     {
      "tick": 10,
@@ -476,7 +479,7 @@
   "The eight sections broken at the start become wreck sections (models 2, 14, 7, 8, 19 with their own boxes). That they are the meteorite's crater is a guess from their size and place.",
   "The hover's turn speed: type 1's entry word 2 (64), taken as the turn as for the indoor flyer (guess on the word).",
   "Which of models 73 / 75 is which piece of the meteorite's debris.",
-  "How long the meteorite is seen: the film shows its whole 254-tick flight; ACR shows the last 200 with the fight held (owner's call to change)."
+  "Exact camera easing and the last visible frame under the fade. ACR advances the model for 255 passes with the fight held."
  ],
  "src": {
   "objectives": "code",

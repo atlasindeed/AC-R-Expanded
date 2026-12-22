@@ -13,6 +13,10 @@
 #include "acr_gen1_ai.h"
 #include "acr_gen1_fit.h"
 #include "acr_gen1_stage.h"
+#include "acr_gen1_carrier.h"
+#include "acr_gen1_film.h"
+#include "../src/platform/sdl3/actor_feet.h"
+#include "../src/platform/sdl3/mission_cues.h"
 #include "acr_gen1_roster.h"
 
 static int failures;
@@ -65,6 +69,21 @@ static acr_gen1_unit *rec(int r) {
 
 static void kill(int r) { acr_gen1_unit *u = rec(r); if (u) { u->ap = 0; u->down = 1; } }
 static void step(int n) { for (int i = 0; i < n; ++i) acr_gen1_battle_step(&b, none, idle); }
+static void check_finale_cut(int n) {
+    const acr_gen1_mspec_run *r=&b.mission.run;
+    const unsigned tick=r->tick, serial=r->radio_serial;
+    const int duration[]={120,80,96,130};
+    EXPECT(n>=0 && n<4);
+    if (n<0 || n>=4) return;
+    for (int t=0;t<duration[n];++t) {
+        EXPECT(r->finale_cut==n+1 && r->finale_tick==t && r->tick==tick);
+        EXPECT(acr_gen1_mspec_pad_locked(&b) && rec(4)->frozen);
+        if (t==(n==1 ? 5 : 10)) EXPECT(r->radio==115+n && r->radio_serial==serial+1);
+        acr_gen1_mission_tick(&b);
+    }
+    EXPECT(!r->finale_cut && r->tick==tick && r->radio<0 && r->radio_serial==serial+1);
+}
+
 /* Radio lines wait their turn (say() in acr_gen1_mspec.c): said = on
  * screen or waiting; the untils step until a line shows / none does. */
 static int said(int line) {
@@ -72,6 +91,17 @@ static int said(int line) {
     if (r->radio == line) return 1;
     for (int k = 0; k < r->radio_waits; ++k) if (r->radio_wait[k] == line) return 1;
     return 0;
+}
+/* Skipped films use rank zero. The separate Barrel-loss COM uses
+ * rank 200. Both must finish once before the result is settled. */
+static void check_ending_radio(int rank) {
+    const acr_gen1_mspec_run *r=&b.mission.run;
+    const uint16_t serial=r->radio_serial;
+    EXPECT(b.mission.end_ticks==100 && r->radio==153 && r->radio_box==rank);
+    EXPECT(!r->radio_waits && r->radio_left>0 && r->radio_left<100);
+    for (int t=0; t<100; ++t) acr_gen1_mission_tick(&b);
+    EXPECT(b.mission.result==ACR_GEN1_MISSION_DONE && r->radio_serial==serial);
+    EXPECT(r->radio<0 && !r->radio_waits);
 }
 static void until_showing(int line) { for (int t = 0; t < 4000 && b.mission.run.radio != line; ++t) step(1); }
 static void until_quiet(void) { for (int t = 0; t < 4000 && b.mission.run.radio >= 0; ++t) step(1); }
@@ -1103,17 +1133,185 @@ static void m4_setup(void) {
     acr_gen1_mission_start_spec(&b, 4, &spec, &secs);
 }
 
+static void test_film_motion(void) {
+    const int16_t origin[3] = { 0 }, small[3] = { 3, 4, 0 }, axis[3] = { 0, -1, 0 };
+    const int16_t large[3] = { 32767, 32767, 32767 }, low[3] = { -32768, 0, 0 };
+    int16_t v[3];
+    EXPECT(acr_gen1_film_velocity(origin, small, 128, v) && v[0]==76 && v[1]==102 && v[2]==0);
+    EXPECT(acr_gen1_film_velocity(small, origin, 128, v) && v[0]==-77 && v[1]==-103 && v[2]==0);
+    EXPECT(acr_gen1_film_velocity(origin, axis, 128, v) && v[0]==0 && v[1]==-128 && v[2]==0);
+    EXPECT(!acr_gen1_film_velocity(origin, origin, 128, v));
+    EXPECT(!acr_gen1_film_velocity(origin, small, 0, v));
+    EXPECT(!acr_gen1_film_velocity(origin, small, 32768, v));
+    EXPECT(!acr_gen1_film_velocity(origin, large, 128, v));
+    EXPECT(!acr_gen1_film_velocity(large, low, 128, v));
+    /* A power-one physical ring loses all AP damage in the shell calculation. */
+    for (int factor = 1; factor <= 45; ++factor) EXPECT(!acr_gen1_hit_ap(1, (uint8_t)factor));
+
+    acr_gen1_film_model poses[ACR_GEN1_FILM_MODELS];
+    solo(0,0);
+    EXPECT(acr_gen1_film_fraction(&b,0.5f)==0.5f);
+    EXPECT(acr_gen1_film_key(-15000,-6000,165,330)==-10500);
+    EXPECT(acr_gen1_film_key(-4000,-250,1,120)==-3969);
+    EXPECT(acr_gen1_film_key(-4000,-250,0.5f,120)==-3984.5f);
+    EXPECT(acr_gen1_film_key(-4000,-250,140,120)==-250);
+    EXPECT(acr_gen1_meteor_flash(0,0)==0 && acr_gen1_meteor_flash(31,0)==248);
+    EXPECT(acr_gen1_meteor_flash(32,0)==255 && acr_gen1_meteor_flash(70,0)==255);
+    EXPECT(acr_gen1_meteor_flash(2,1)==255 && acr_gen1_meteor_flash(3,1)==240);
+    EXPECT(acr_gen1_meteor_flash(17,1)==16 && acr_gen1_meteor_flash(18,1)==0);
+    b.step_rate=60;
+    b.gen1_rate=22;
+    b.tick_phase=19;
+    EXPECT(acr_gen1_film_fraction(&b,0.5f)==0.5f);
+    EXPECT(!acr_gen1_film_models(&b,0,poses,ACR_GEN1_FILM_MODELS));
+
+    /* Change the terrain. The bottom of the box reaches this floor one
+     * tick before expiry, eight ticks after the real city skyline. */
+    EXPECT(load(4));
+    const int saved_mirror = acr_gen1_world_mirror;
+    static const int32_t q[4][3] = {
+        { -4000, 0, -16000 }, { 4000, 0, -16000 }, { -4000, 0, -8000 }, { 4000, 0, -8000 }
+    };
+    const int idx[4] = { 0, 1, 2, 3 };
+    for (int mirror = 0; mirror <= 1; ++mirror) {
+        acr_gen1_world_mirror = mirror;
+        char text[512];
+        int o = snprintf(text, sizeof text, "area -5000 -5000 -5000 5000 1000 5000 0 0 0 0 7\nmodel 7 4 1\n");
+        for (int i = 0; i < 4; ++i) o += snprintf(text+o, sizeof text-(size_t)o, "v %d %d %d\n", q[i][0], q[i][1], q[i][2]);
+        gpoly(text+o, sizeof text-(size_t)o, q, idx, 0, 4096, 0, 0, 1, 0);
+        static acr_gen1_stage st;
+        memset(&st,0,sizeof st);
+        EXPECT(acr_gen1_stage_parse_game(text,&st) && st.gmodels == 1);
+        m4_setup();
+        b.stage = &st;
+        const acr_gen1_fall *f = &b.mission.run.fall;
+        step(151);
+        EXPECT(acr_gen1_film_models(&b,0,poses,ACR_GEN1_FILM_MODELS)==1);
+        EXPECT(poses[0].slot==72 && poses[0].pos[0]==6000);
+        step(1);
+        EXPECT(acr_gen1_film_models(&b,0.5f,poses,ACR_GEN1_FILM_MODELS)==2);
+        EXPECT(poses[0].pos[0]==5964 && poses[1].pos[0]==6000 && poses[1].slot==75);
+        EXPECT(poses[1].scale[2]==0.25f && poses[1].opacity==64 && poses[1].rgb[0]==190);
+        step(252);
+        EXPECT(acr_gen1_film_models(&b,0,poses,ACR_GEN1_FILM_MODELS)==65);
+        EXPECT(poses[0].slot==72 && poses[1].slot==75 && poses[64].slot==75);
+        EXPECT(poses[1].rgb[0]==192 && poses[64].rgb[0]==3 && poses[64].rgb[1]==2);
+        EXPECT(poses[64].scale[0]<poses[1].scale[0] && poses[64].scale[0]>=0.0625f);
+        const float old_width = poses[64].scale[0];
+        EXPECT(!acr_gen1_film_models(&b,0,NULL,1));
+        EXPECT(!acr_gen1_film_models(&b,0,poses,0));
+        EXPECT(acr_gen1_film_models(&b,0,poses,1)==1 && poses[0].slot==72);
+        EXPECT(acr_gen1_film_models(&b,0,poses,65)==65 && poses[64].scale[0]==old_width);
+        EXPECT(f->meteor && f->on && !f->contact && f->left==2);
+        EXPECT(!saw_out(ACR_MSO_SOUND,7));
+        step(1);
+        EXPECT(!f->on && f->contact==404 && f->left==1);
+        EXPECT(f->center[0]==-96 && f->center[1]==-188 && f->center[2]==-3146);
+        EXPECT(saw_out(ACR_MSO_SOUND,7));
+        EXPECT(acr_gen1_film_models(&b,0,poses,65)==65 && poses[0].slot==73);
+        EXPECT(poses[0].pos[0]==-96 && poses[0].pos[1]==0 && poses[0].pos[2]==-3146);
+        EXPECT(poses[0].scale[0]==0.25f && poses[1].pos[0]==-72);
+        const uint16_t serial = b.mission.run.out_serial;
+        step(1);
+        EXPECT(f->contact==404 && b.mission.run.out_serial==serial);
+        EXPECT(acr_gen1_film_models(&b,0.5f,poses,65)==64 && poses[0].scale[0]==1036.0f/4096);
+        step(38);
+        EXPECT(acr_gen1_film_models(&b,0,poses,65)==26 && poses[0].slot==73);
+        step(1);
+        EXPECT(acr_gen1_film_models(&b,0,poses,65)==24 && poses[0].slot==75);
+        step(23);
+        EXPECT(acr_gen1_film_models(&b,0,poses,65)==1 && poses[0].rgb[0]==3);
+        step(1);
+        EXPECT(!acr_gen1_film_models(&b,0,poses,65));
+        b.stage = NULL;
+        acr_gen1_stage_free(&st);
+    }
+    acr_gen1_world_mirror = saved_mirror;
+}
+
+/* Synthetic pieces, unrelated to any imported model. Exercise the same
+ * draw-time query at both step rates, including a discarded first attempt. */
+static void check_actor_feet(const acr_gen1_battle *start, int rate) {
+    actor_feet feet;
+    /* A shallow surface across the full travel path, with only a water
+     * flag. Sample the historical position even after combat has already
+     * committed the final destination. */
+    static const int32_t v[4][3] = {
+        {-16000,-52,-16000}, {16000,-52,-16000}, {-16000,-52,16000}, {16000,-52,16000}
+    };
+    const int idx[] = {0,1,2,3};
+    char water[512] = "area -14500 -500 3000 -6500 500 11000 -10500 0 7000 0 7\n"
+                      "model 7 4 1\nv -16000 -52 -16000\nv 16000 -52 -16000\n"
+                      "v -16000 -52 16000\nv 16000 -52 16000\n";
+    const size_t used = strlen(water);
+    gpoly(water+used,sizeof water-used,v,idx,0,4096,0,52L*4096,1,1);
+    acr_gen1_stage stage = {0};
+    EXPECT(acr_gen1_stage_parse_game(water,&stage));
+    int w = 0, h = 0;
+    EXPECT(actor_spray_size(0,0,0,&w,&h) && w==160 && h>=300 && h<=427);
+    EXPECT(actor_spray_size(0,1,1,&w,&h) && w==200);
+    EXPECT(!actor_spray_size(0,0,ACTOR_SPRAY_TICKS,&w,&h));
+    acr_vtx pair[ACTOR_FEET_VERTICES], again[ACTOR_FEET_VERTICES];
+    const acr_vtx left[] = {{-20,9,4,0,0,0,0,0,0},{-10,3,8,0,0,0,0,0,0}};
+    const acr_vtx right[] = {{10,7,4,0,0,0,0,0,0},{20,1,8,0,0,0,0,0,0}};
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        memcpy(&b,start,sizeof b);
+        b.step_rate = rate;
+        b.gen1_rate = 22;
+        const acr_gen1_unit *u = rec(4);
+        float at[3];
+        b.stage = NULL;
+        EXPECT(!actor_spray_origin(&b,u,0,at));
+        b.stage = &stage;
+        EXPECT(!actor_spray_origin(&b,u,1,at));
+        const char *bad[] = {NULL,"","1","1,","1,1","1,3","-1,2","0,1x","1,99999999999"};
+        for (size_t k = 0; k < sizeof bad/sizeof *bad; ++k)
+            EXPECT(!actor_feet_begin(&feet,&b,u,bad[k],3));
+        EXPECT(!actor_feet_begin(&feet,&b,NULL,"1,2",3));
+        EXPECT(actor_feet_begin(&feet,&b,u,"trace",3) && feet.trace);
+        int starts = 0, draws = 0, previous = 0;
+        for (int i = 0; i < (150*rate+21)/22; ++i) {
+            if (!attempt && b.mission.run.actor_tick >= 35) {
+                b.mission.run.on = 0;
+                break;
+            }
+            const unsigned tick = b.mission.run.actor_tick;
+            EXPECT(actor_spray_origin(&b,u,tick,at) && at[1]==13);
+            EXPECT(actor_spray_origin(&b,u,0,at) && at[0]==ACR_GX(-13000) && at[2]==10000);
+            EXPECT(actor_feet_begin(&feet,&b,u,"1,2",3));
+            EXPECT(feet.piece[0]==1 && feet.piece[1]==2 && !feet.trace);
+            actor_measure(&feet.foot[0],left,2);
+            EXPECT(!actor_feet_mesh(&feet,pair));
+            actor_measure(&feet.foot[1],right,2);
+            const int count = actor_feet_mesh(&feet,pair);
+            EXPECT(count == ACTOR_FEET_VERTICES);
+            EXPECT(pair[2].x==-15 && pair[2].y==-29 && pair[2].z==6);
+            EXPECT(pair[14].x==15 && pair[14].y==-31 && pair[14].z==6);
+            EXPECT(actor_feet_mesh(&feet,again)==count && !memcmp(pair,again,sizeof pair));
+            if (count && !previous) ++starts;
+            previous = count;
+            ++draws;
+            acr_gen1_battle_step(&b,none,idle);
+        }
+        EXPECT(!actor_spray_origin(&b,u,0,at));
+        EXPECT(starts==1 && draws==((attempt ? 150 : 35)*rate+21)/22);
+        EXPECT(!actor_feet_begin(&feet,&b,u,"1,2",3) && !actor_feet_mesh(&feet,pair));
+        EXPECT(b.tick_count==start->tick_count && b.shot_serial==start->shot_serial);
+        EXPECT(!memcmp(b.f,start->f,sizeof b.f) && !memcmp(b.unit,start->unit,sizeof b.unit));
+    }
+    memcpy(&b,start,sizeof b);
+    acr_gen1_stage_free(&stage);
+}
+
 static void test_m4(void) {
     EXPECT(load(4) && spec.full && !spec.no_start);
     for (int k = 0; k < spec.notes; ++k) EXPECT(!strcmp(spec.note[k], "skip:cutscene hook"));
     EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_HOVER);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_ENEMY_AC);
 
-    /* The intro (2026-12-07): film 0's lines 3 and 5; its meteorite played:
-     * it comes down point 6 -> point 5 at 128 a tick for 200 ticks with the
-     * fight held, then the white fade (32), then the crater: the piece
-     * swapped for its wreck area (no more hits), the prop untouched, the fade
-     * back from white (18); line 6 120 passes after the crater. */
+    /* The radio track and launch use the film clock. The ordinary
+     * start sequence begins only once the crater replaces the stage. */
+    EXPECT(spec.intro_radio==1);
     m4_setup();
     for (int r = 5; r <= 9; ++r) { rec(r)->brain = ACR_GEN1_BRAIN_NONE; rec(r)->attack = 0; }   /* the flow only */
     EXPECT(!rec(4)->active);
@@ -1121,27 +1319,43 @@ static void test_m4(void) {
     EXPECT(c5 >= 0 && p184 >= 0);
     EXPECT(b.gim.breakable[c5].has_wreck && b.gim.breakable[c5].wreck_area == 146 && b.gim.breakable[c5].wreck_offset[1] == 30000);
     EXPECT(!b.gim.breakable[p184].has_wreck);
-    step(1);
-    EXPECT(said(3) && said(5));
     {
         float at[3], dir[3];
-        int slot = 0;
-        EXPECT(acr_gen1_mspec_fall(&b, 0.0f, at, &slot, dir) && slot == 72);
-        EXPECT(at[2] > 15000 && at[1] < -10000 && dir[1] > 0 && dir[2] < 0);   /* high, far, coming down toward point 5 */
-    }
-    while (b.mission.run.tick < 200) {
-        EXPECT(acr_gen1_mspec_frozen(&b) && b.gim.breakable[c5].hp > 0);
+        int slot=0;
+        step(80);
+        EXPECT(!said(3) && !said(5) && !said(151));
+        step(1);
+        EXPECT(said(3) && !said(5));
+        step(69);
+        EXPECT(!acr_gen1_mspec_fall(&b,0,at,&slot,dir));
+        step(1);
+        EXPECT(acr_gen1_mspec_fall(&b,0,at,&slot,dir) && slot==72);
+        EXPECT(fabsf(at[2]-22000)<1 && fabsf(at[1]+20000)<1 && dir[1]>0 && dir[2]<0);
+        step(119);
+        EXPECT(!said(5));
+        step(1);
+        EXPECT(said(5));
+        EXPECT(acr_gen1_mspec_fall(&b,0,at,&slot,dir));
+        EXPECT(at[0]==3120 && at[1]==-10640 && at[2]==10120);
+        step(130);
+        EXPECT(saw_out(ACR_MSO_FADE_WHITE,32) && b.gim.breakable[c5].hp>0);
+        EXPECT(acr_gen1_mspec_fall(&b,0,at,&slot,dir) && at[2]==-2750 && at[1]==-500 && at[0]==0);
+        step(5);
+        EXPECT(!acr_gen1_mspec_fall(&b,0,at,&slot,dir));
+        EXPECT(!b.mission.run.fall.contact && !saw_out(ACR_MSO_SOUND,7));
+        step(64);
+        EXPECT(b.mission.run.tick==470 && b.gim.breakable[c5].hp>0 && acr_gen1_mspec_frozen(&b));
         step(1);
     }
-    step(1);
-    { float at[3], dir[3]; int slot; EXPECT(!acr_gen1_mspec_fall(&b, 0.0f, at, &slot, dir)); }   /* landed */
-    EXPECT(saw_out(ACR_MSO_FADE_WHITE, 32) && b.gim.breakable[c5].hp > 0);
-    while (b.mission.run.tick < 233) step(1);
     EXPECT(b.gim.breakable[c5].hp == 0 && b.gim.breakable[c5].offset[1] == 30000 && b.gim.breakable[c5].wreck_offset[1] == 0);
     EXPECT(b.gim.breakable[p184].hp > 0);
     EXPECT(saw_out(ACR_MSO_FADE_FROM_WHITE, 18));
     { const int32_t at[3] = { 0, -60, 0 }; EXPECT(!acr_gen1_gimmicks_hit(&b.gim, at, 0, 50)); }   /* no more hits */
-    while (b.mission.run.tick < 233 + 119) { step(1); EXPECT(!said(6)); }
+    step(35);
+    EXPECT(acr_gen1_mspec_frozen(&b));
+    step(1);
+    EXPECT(!acr_gen1_mspec_frozen(&b) && b.mission.run.control_at==506);
+    while (b.mission.run.tick < 471 + 119) { step(1); EXPECT(!said(6)); }
     step(1);
     EXPECT(said(6) && !acr_gen1_mspec_frozen(&b));
     { const int32_t at[3] = { 1300, -150, -1400 }; EXPECT(acr_gen1_gimmicks_hit(&b.gim, at, 0, 1)); }   /* any hit */
@@ -1149,7 +1363,7 @@ static void test_m4(void) {
 
     /* Units 5-9 down: line 94 19 passes later (the counter loses 1 on the
      * pass that sets it); Regulon made the pass the radio is idle again
-     * (film 1 skipped: line 7), line 8 19 passes after him. */
+     * (film 1 plays line 7 at frame 10), line 8 after 19 live passes. */
     until_quiet();
     step(10);
     for (int r = 5; r <= 9; ++r) kill(r);
@@ -1159,11 +1373,62 @@ static void test_m4(void) {
     step(1);
     EXPECT(said(94) && !rec(4)->active);
     for (int t = 0; t < 4000 && !rec(4)->active; ++t) { EXPECT(said(94)); step(1); }
-    EXPECT(rec(4)->active && said(7) && !said(94));
+    EXPECT(rec(4)->active && !said(7) && !said(94));
+    const acr_gen1_unit *actor = NULL;
+    const acr_gen1_actor_shot *shot = acr_gen1_film_actor(&b,&actor);
+    EXPECT(shot && actor==rec(4) && shot->animation==48 && shot->sound==11);
+    EXPECT(shot && shot->eye[0]==-700 && shot->eye[1]==-250 && shot->eye[2]==350);
+    EXPECT(acr_gen1_mspec_pad_locked(&b) && !b.mission.run.actor_tick);
+    float xyz[3];
+    EXPECT(acr_gen1_film_actor_position(&b,0,xyz) && xyz[0]==-13000 && xyz[2]==10000);
     /* where film 1 keys him: (-8,000, 0, 4,000), facing 0x800, inside the
      * combat area (his placement, x -13,000, is outside it) */
     EXPECT(rec(4)->x == ACR_GX(-8000) * 64 && rec(4)->z == 4000 * 64 && rec(4)->yaw == (uint16_t)ACR_FYAW(2048));
     const uint32_t made = b.mission.run.tick;
+    static acr_gen1_battle arrival;
+    memcpy(&arrival,&b,sizeof b);
+    const acr_gen1_actor_shot *spray = acr_gen1_film_actor(&arrival,NULL);
+    EXPECT(actor_spray_enabled(&arrival,spray));
+    EXPECT(!actor_spray_enabled(&arrival,NULL));
+    arrival.mission.result=1;
+    EXPECT(!actor_spray_enabled(&arrival,spray));
+    arrival.mission.result=0;
+    spec.ours=1;
+    EXPECT(!actor_spray_enabled(&arrival,spray));
+    spec.ours=0;
+    check_actor_feet(&arrival,22);
+    check_actor_feet(&arrival,60);
+    /* A live projectile and held fire cannot advance the fight during a shot. */
+    b.step_rate=60; b.gen1_rate=22; b.tick_phase=17;
+    b.shot[0].active=1;
+    b.shot[0].serial=111;
+    acr_gen1_shot before;
+    memcpy(&before,&b.shot[0],sizeof before);
+    acr_gen1_actions fire[4] = {{0}};
+    fire[0].fire=1;
+    for (int i=0; i<410; ++i) {
+        EXPECT(acr_gen1_mspec_frozen(&b));
+        EXPECT(b.mission.run.actor_tick==i*22/60);
+        acr_gen1_battle_step(&b,none,fire);
+    }
+    EXPECT(!acr_gen1_mspec_frozen(&b) && b.mission.run.actor_tick==150);
+    EXPECT(!b.mission.run.film_phase && b.tick_phase==17 && b.tick_count==arrival.tick_count);
+    EXPECT(b.mission.run.tick==made && b.shot_serial==arrival.shot_serial);
+    EXPECT(!memcmp(&before,&b.shot[0],sizeof before));
+    EXPECT(!memcmp(b.f,arrival.f,sizeof b.f) && !memcmp(b.unit,arrival.unit,sizeof b.unit));
+    EXPECT(!acr_gen1_film_actor(&b,&actor) && !actor);
+    memcpy(&b,&arrival,sizeof b);
+    step(9);
+    EXPECT(!said(7) && b.mission.run.tick==made);
+    step(1);
+    EXPECT(said(7) && b.mission.run.actor_tick==10 && b.mission.run.tick==made);
+    step(65);
+    EXPECT(acr_gen1_film_actor_position(&b,0,xyz) && xyz[0]==-10500 && xyz[2]==7000);
+    step(74);
+    EXPECT(acr_gen1_film_actor_position(&b,1,xyz) && xyz[0]==-8000 && xyz[2]==4000);
+    EXPECT(acr_gen1_mspec_frozen(&b) && b.mission.run.actor_tick==149);
+    step(1);
+    EXPECT(!acr_gen1_mspec_frozen(&b) && b.mission.run.tick==made && !said(8));
     while (b.mission.run.tick < made + 18) { step(1); EXPECT(!said(8)); }
     step(1);
     EXPECT(said(8));
@@ -1212,7 +1477,7 @@ static void test_m4(void) {
         b.f[0].ap = b.f[0].ap_max;
         h->ap = h->ap_max;
         step(1);
-        if (t > 300) {
+        if (t > 560) {
             const int up = -h->y / 64;
             if (up < lo) lo = up;
             if (up > hi) hi = up;
@@ -1393,6 +1658,66 @@ static void test_m9(void) {
     EXPECT(said(48) && !b.mission.end_ticks);
 }
 
+/* Exercise the real door event and both frame clocks, from the
+ * same captured entrance at both rates and in both orientations. */
+static void test_intruders_film(void) {
+    const int saved=acr_gen1_world_mirror;
+    static acr_gen1_battle entry;
+    static acr_gen1_sections stage;
+    stage.count=1;
+    const int keys[][4]={{3,10,-200,300},{7,20,-200,400},{9,30,-200,500},
+                         {10,40,-200,600},{13,50,-200,700}};
+    for (int i=0;i<5;++i) {
+        acr_gen1_point *pt=&stage.point[keys[i][0]];
+        pt->used=1;
+        for (int j=0;j<3;++j) pt->pos[j]=(int16_t)keys[i][j+1];
+    }
+    EXPECT(load(16));
+    for (int mirror=0;mirror<2;++mirror) {
+        acr_gen1_world_mirror=mirror;
+        solo(0,-8000);
+        add(30,3,100,0,20000,15000,0,0,ACR_GEN1_RECORD_LATE);
+        acr_gen1_gimmicks_parse("door 24 24 0 0 0 9000 500 750 6 500 159 3 0 0 1 0 0\n",&b.gim);
+        acr_gen1_mission_start_spec(&b,16,&spec,&stage);
+        rec(30)->brain=ACR_GEN1_BRAIN_NONE;
+        step(400);
+        acr_gen1_door_set_state(&b.gim,acr_gen1_door_find(&b.gim,24),1);
+        step(1);
+        EXPECT(intruders_film(&b) && rec(30)->frozen);
+        entry=b;
+        for (int rate=22;rate<=60;rate+=38) {
+            b=entry;
+            b.step_rate=rate; b.gen1_rate=22;
+            int lines=0;
+            for (int i=0;i<(280*rate+21)/22;++i) {
+                const unsigned tick=i*22/rate;
+                EXPECT(b.mission.run.actor_tick==tick && intruders_film(&b));
+                EXPECT(b.tick_count==entry.tick_count && b.mission.run.tick==entry.mission.run.tick);
+                EXPECT(b.f[0].ac.z==entry.f[0].ac.z && rec(30)->frozen && rec(30)->z==20000*64);
+                float eye[3]={0},aim[3],pos[3]={0};
+                const int32_t second[3]={ACR_GX(99),-101,201};
+                EXPECT(actor_camera(&b,0,eye,aim) && intruders_player(&b,second,pos));
+                EXPECT(pos[0]==ACR_GX(tick<120 ? 10 : 99));
+                if (tick<=40) EXPECT(eye[0]==ACR_GX(40));
+                if (tick==150) EXPECT(eye[0]==ACR_GX(50));
+                if (tick>=240) EXPECT(eye[0]==ACR_GX(30));
+                if (b.mission.run.radio_serial!=entry.mission.run.radio_serial+lines) {
+                    EXPECT(tick==(lines ? 180 : 45) && b.mission.run.radio==67+lines);
+                    ++lines;
+                }
+                int32_t draw[3];
+                acr_gen1_door panel={.game_area=24,.speed=12,.distance=312};
+                EXPECT(intruders_panel(&b,&panel,draw)==draw && panel.offset[0]==0);
+                if (tick==180) EXPECT(draw[0]==312);
+                if (tick==279) EXPECT(draw[0]==0);
+                step(1);
+            }
+            EXPECT(lines==2 && !intruders_film(&b) && !rec(30)->frozen && !acr_gen1_mspec_pad_locked(&b));
+        }
+    }
+    acr_gen1_world_mirror=saved;
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -1401,28 +1726,108 @@ int main(void) {
     def.stats.turn_accel = 22; def.stats.turn_speed = 41;
     acr_gen1_motion_from_stats(&def.stats, &def.motion);
 
+    test_intruders_film();
+
     /* Marine Lab: paired door animation, allied Barrel, legacy emergence track. */
     {
         EXPECT(load(6));solo(0,0);for(int r=4;r<=11;++r)if(r!=5)add(r,r==4?3:r==6?1:2,300,500,10000,r==6?18000:5000,10,0,r<=6?64:0);
         acr_gen1_gimmicks_parse("door 132 132 3 1375 -500 312 250 500 10 250 159 3 0 0 0 0 1 133\n"
             "door 133 133 3 1375 -500 312 250 500 10 250 159 1 67 0 0 0 1 132\n",&b.gim);
         int d=acr_gen1_door_find(&b.gim,132),e=acr_gen1_door_find(&b.gim,133);EXPECT(d>=0&&e>=0);
-        acr_gen1_mission_start_spec(&b,6,&spec,NULL);for(int t=0;t<100;++t)acr_gen1_mission_tick(&b);
+        acr_gen1_mission_start_spec(&b,6,&spec,NULL);
+        for(int t=0;t<320;++t) {
+            acr_gen1_mission_tick(&b);
+            EXPECT(b.mission.run.radio_serial==(t<20 ? 0 : t<220 ? 1 : 2));
+            if(t==20) EXPECT(b.mission.run.radio==100);
+            if(t==220) EXPECT(b.mission.run.radio==151);
+        }
+        EXPECT(b.mission.run.control_at==36);
         EXPECT(rec(4)->team==0&&!rec(4)->attack&&!rec(4)->active&&!rec(6)->active);
-        for(int r=7;r<=11;++r)kill(r);acr_gen1_mission_tick(&b);EXPECT(!rec(4)->active&&!rec(6)->active);
-        b.gim.door[d].count=b.gim.door[d].ticks;acr_gen1_mission_tick(&b);EXPECT(!rec(4)->active);
-        b.gim.door[e].count=b.gim.door[e].ticks;acr_gen1_mission_tick(&b);EXPECT(rec(4)->active&&rec(6)->wait==ACR_GEN1_WAIT_SHOWN&&!rec(6)->active);
-        for(int t=0;t<270;++t)acr_gen1_mission_tick(&b);EXPECT(!rec(6)->active);
+        const int32_t nearby[3]={1375,-500,312};
+        acr_gen1_gimmick_events locked={0};
+        EXPECT(acr_gen1_gimmicks_blade(&b.gim,nearby,100,225,300,&locked));
+        EXPECT(locked.radio==159 && !b.gim.door[d].state && !b.gim.door[e].state);
+        for (int r=7; r<=11; ++r) kill(r);
+        acr_gen1_mission_tick(&b);
+        EXPECT(!rec(4)->active && !rec(6)->active);
+        EXPECT(!b.gim.door[d].radio && !b.gim.door[e].radio);
+        EXPECT(b.gim.door[d].stays_open==4 && b.gim.door[e].stays_open==4);
+        for (int t=0; t<100; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(!b.gim.door[d].state && !b.gim.door[e].state && !rec(4)->active);
+        /* Only 132 drives the hook. Even an open 133 cannot start the film. */
+        b.gim.door[e].state=3;
+        acr_gen1_mission_tick(&b);
+        EXPECT(!rec(4)->active);
+        b.gim.door[e].state=0;
+        EXPECT(acr_gen1_gimmicks_blade(&b.gim,nearby,100,225,300,NULL));
+        EXPECT(b.gim.door[d].state==1 && b.gim.door[e].state==1);
+        acr_gen1_mission_tick(&b);
+        EXPECT(!b.gim.door[d].count && !b.gim.door[e].count);
+        EXPECT(b.gim.door[d].stays_open==3 && b.gim.door[e].stays_open==3);
+        int32_t motion[ACR_GEN1_MAX_DOORS][3];
+        const int32_t away[3]={9000,-500,312};
+        for (int t=0;t<60;++t) acr_gen1_gimmicks_tick(&b.gim,away,100,225,motion,NULL);
+        EXPECT(b.gim.door[d].state==3 && b.gim.door[e].state==3);
+        EXPECT(rec(4)->active && rec(6)->wait==ACR_GEN1_WAIT_SHOWN && !rec(6)->active);
+        EXPECT(b.mission.run.radio==36 && b.mission.run.radio_serial==3);
+        /* Hold real pilot inputs and an in-flight round through the film.
+         * Mission animation and the stage clock must continue. */
+        acr_gen1_input held[ACR_GEN1_MAX_FIGHTERS]={{0}};
+        acr_gen1_actions attack[ACR_GEN1_MAX_FIGHTERS]={{0}};
+        held[0].move=1; held[0].boost=1; attack[0].fire=1; attack[0].blade=1;
+        b.shot[0].active=1; b.shot[0].x=500; b.shot[0].vx=300;
+        b.f[0].ac.vx=123;
+        const acr_gen1_ac player=b.f[0].ac;
+        const uint32_t tick=b.tick_count;
+        for (int t=1;t<=270;++t) {
+            EXPECT(acr_gen1_mspec_frozen(&b) && acr_gen1_mspec_pad_locked(&b));
+            acr_gen1_battle_step(&b,held,attack);
+            EXPECT(!memcmp(&b.f[0].ac,&player,sizeof player) && b.tick_count==tick);
+            EXPECT(b.shot[0].active && b.shot[0].x==500 && !b.shot_serial);
+            EXPECT(!rec(6)->active && b.mission.timer==t);
+            if (t==110) EXPECT(rec(6)->anim==26 && rec(6)->z==8000*64);
+            if (t==120) EXPECT(rec(6)->anim==29 && rec(6)->y==0);
+            if (t==144) EXPECT(rec(6)->anim==29 && rec(6)->z==6500*64);
+            if (t==145) EXPECT(rec(6)->anim==27 && rec(6)->z==3500*64);
+        }
+        b.shot[0].active=0;
+        EXPECT(rec(4)->frozen && !said(37));
         acr_gen1_mission_tick(&b);EXPECT(rec(6)->active&&rec(6)->y==-500*64&&rec(6)->z==3500*64);
+        EXPECT(!rec(4)->frozen && said(37) && !acr_gen1_mspec_frozen(&b));
         static acr_gen1_battle before_boss; before_boss=b;
-        kill(6);acr_gen1_mission_tick(&b);EXPECT(!b.mission.end_ticks&&b.mission.run.hold==60);
+        kill(6);acr_gen1_mission_tick(&b);EXPECT(!b.mission.end_ticks&&b.mission.run.hold);
         for(int t=0;t<28;++t)acr_gen1_mission_tick(&b);EXPECT(!saw_out(ACR_MSO_FADE_BLACK,31));
         acr_gen1_mission_tick(&b);EXPECT(saw_out(ACR_MSO_FADE_BLACK,31));
-        for(int t=0;t<31;++t)acr_gen1_mission_tick(&b);EXPECT(b.mission.end_ticks==100&&!rec(4)->active&&!said(153));
+        for(int t=0;t<30;++t) acr_gen1_mission_tick(&b);
+        EXPECT(!said(153) && !b.mission.end_ticks);
+        acr_gen1_mission_tick(&b);
+        /* Instant kill after surfacing leaves ranked line 37 active
+         * beyond the 60-tick departure. Keep control locked until clear. */
+        EXPECT(b.mission.run.radio==37 && !b.mission.end_ticks && b.mission.run.hold);
+        const int remaining=b.mission.run.radio_left;
+        for(int t=0;t<remaining;++t) acr_gen1_mission_tick(&b);
+        EXPECT(!rec(4)->active && !b.mission.run.hold);
+        check_ending_radio(0);
+        /* The object coordinate is integral. Fractions above 30000 still count as 30000. */
+        b=before_boss;
+        rec(4)->y=30000*64+63;
+        acr_gen1_mission_tick(&b);
+        EXPECT(rec(4)->active && rec(4)->ap>0 && !said(123));
+        ++rec(4)->y;
+        kill(6);
+        acr_gen1_mission_tick(&b);
+        EXPECT(!rec(4)->active && rec(4)->down && !b.mission.run.hold);
+        EXPECT(said(123) && saw_out(ACR_MSO_RAVEN,18));
+        const uint16_t after_loss=b.mission.run.out_serial;
+        acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.run.out_serial==after_loss);
+        for(int t=0;t<400 && !b.mission.end_ticks;++t) acr_gen1_mission_tick(&b);
+        check_ending_radio(200);
         /* Both die on the same tick: preserve the bonus dialogue and do not run the departure. */
         b=before_boss;kill(4);kill(6);acr_gen1_mission_tick(&b);
         EXPECT(!b.mission.end_ticks&&!b.mission.run.hold&&said(123)&&saw_out(ACR_MSO_RAVEN,18));
-        for(int t=0;t<400 && !b.mission.end_ticks;++t)acr_gen1_mission_tick(&b);EXPECT(b.mission.end_ticks==100&&said(153));
+        for(int t=0;t<400 && !b.mission.end_ticks;++t) acr_gen1_mission_tick(&b);
+        check_ending_radio(200);
     }
     /* Final mission: a missing or dormant boss never grants victory. */
     {
@@ -1435,7 +1840,7 @@ int main(void) {
         EXPECT(!rec(4)->active);
         /* Missing lift cannot release the boss. Then supply the actual imported controller layout. */
         for(int t=0;t<200;++t) acr_gen1_mission_tick(&b);
-        EXPECT(!rec(4)->active && !b.mission.end_ticks);
+        EXPECT(rec(4)->active && rec(4)->frozen && !b.mission.end_ticks);
         solo(0,0); add(4,1,0,0,500,16800,0,0,64);
         acr_gen1_gimmicks_parse("lift 221 221 1250 -20000 1250 1000 438 20 -20000 -8500 1 0 0 0 0 114 78 78\n"
             "door 226 226 0 1250 -10187 1250 1000 125 20 500 0 3 67 0 1 0 1 227\n"
@@ -1445,11 +1850,16 @@ int main(void) {
         EXPECT(b.gim.lift[0].locked);
         int32_t moved[3];
         acr_gen1_mission_tick(&b);
-        EXPECT(b.mission.run.hold && !rec(4)->active);
+        EXPECT(b.mission.run.hold && rec(4)->active && rec(4)->frozen);
+        acr_gen1_battle_retarget(&b);
+        EXPECT(acr_gen1_battle_target_any(&b,0)<0);
+        int cuts=0;
         for(int t=0;t<1000 && b.gim.lift[0].centre[1]+b.gim.lift[0].offset[1]!=-8500;++t) {
             acr_gen1_lift_run(&b.gim,0,1,moved); acr_gen1_mission_tick(&b);
+            if (b.mission.run.finale_cut) check_finale_cut(cuts++);
         }
-        EXPECT(b.gim.lift[0].offset[1]==11500 && !rec(4)->active);
+        EXPECT(cuts==3);
+        EXPECT(b.gim.lift[0].offset[1]==11500 && rec(4)->active && rec(4)->frozen);
         EXPECT(b.gim.door[0].state==2 && b.gim.door[1].state==2);
         for(int t=0;t<29;++t) acr_gen1_mission_tick(&b);
         EXPECT(!b.gim.lift[0].removed);
@@ -1457,10 +1867,13 @@ int main(void) {
         EXPECT(b.gim.lift[0].removed && b.gim.door[0].radio==159 && b.gim.door[1].radio==159);
         acr_gen1_lift_run(&b.gim,0,100,moved); EXPECT(moved[1]==0 && b.gim.lift[0].offset[1]==30000);
         for(int t=0;t<120;++t) acr_gen1_mission_tick(&b);
-        EXPECT(b.mission.run.hold==20 && !rec(4)->active);
+        check_finale_cut(3);
+        EXPECT(b.mission.run.hold==20 && rec(4)->active && rec(4)->frozen);
         for(int t=0;t<19;++t) acr_gen1_mission_tick(&b);
-        EXPECT(!rec(4)->active);
-        acr_gen1_mission_tick(&b); EXPECT(rec(4)->active);
+        EXPECT(rec(4)->active && rec(4)->frozen);
+        acr_gen1_mission_tick(&b); EXPECT(rec(4)->active && !rec(4)->frozen);
+        acr_gen1_battle_retarget(&b);
+        EXPECT(acr_gen1_battle_target_any(&b,0)==ACR_GEN1_UNIT(0));
         kill(4); acr_gen1_mission_tick(&b); EXPECT(b.mission.run.hold==72 && !b.mission.end_ticks);
         for(int t=0;t<31;++t) acr_gen1_mission_tick(&b);
         EXPECT(!saw_out(ACR_MSO_FADE_BLACK,40));
@@ -1498,12 +1911,20 @@ int main(void) {
         acr_gen1_mission_start_spec(&b,7,&spec,&secs);
         for(int t=0;t<60;++t)acr_gen1_mission_tick(&b);
         EXPECT(rec(5)->z==0&&!b.mission.run.route_on&&!rec(12)->active);
+        EXPECT(rec(5)->frozen);
         b.f[0].ac.x=ACR_GX(500)*64;
         acr_gen1_mission_tick(&b);
         EXPECT(b.mission.run.route_on==1&&rec(5)->active&&rec(12)->active&&said(38));
+        EXPECT(!rec(5)->frozen);
+        rec(5)->frozen=1;
+        for(int t=0;t<4;++t) acr_gen1_mission_tick(&b);
+        EXPECT(rec(5)->z==0 && !b.mission.run.hooks);
+        rec(5)->frozen=0;
         static acr_gen1_battle before; before=b;
         for(int t=0;t<50&&!b.mission.end_ticks;++t)acr_gen1_mission_tick(&b);
         EXPECT(b.mission.run.hooks==1&&rec(5)->z==576*64&&(b.mission.flags&ACR_GEN1_MISSION_FAIL));
+        EXPECT(rec(5)->frozen && rec(5)->ap>0);
+        EXPECT(b.mission.run.radio==158 && b.mission.run.radio_box==200);
         for(int t=0;t<100;++t)acr_gen1_mission_tick(&b);
         EXPECT(b.mission.result==ACR_GEN1_MISSION_FAILED);
         b=before; kill(5); acr_gen1_mission_tick(&b);
@@ -1519,12 +1940,35 @@ int main(void) {
         secs.s[0].lo[2]=-30000; secs.s[0].hi[2]=30000;
         secs.point[4].used=secs.point[5].used=1;secs.point[4].type=secs.point[5].type=3;
         secs.point[4].b[6]=5;secs.point[4].pos[2]=320;secs.point[5].pos[2]=960;
+        secs.point[26].used=1; secs.point[26].pos[1]=-33;
         acr_gen1_mission_start_spec(&b,13,&spec,&secs);
+        int eye[3], focus[3];
+        EXPECT(!acr_gen1_convoy_camera(&b,eye,focus));
         for(int t=0;t<141;++t)acr_gen1_mission_tick(&b);
+        EXPECT(acr_gen1_convoy_camera(&b,eye,focus));
+        EXPECT(eye[0]==-750 && eye[1]==-300 && eye[2]==14100 && focus[1]==-33);
+        secs.point[26].used=0;
+        EXPECT(!acr_gen1_convoy_camera(&b,eye,focus));
+        secs.point[26].used=1;
+        b.mission.run.skip_start=1;
+        EXPECT(!acr_gen1_convoy_camera(&b,eye,focus));
+        b.mission.run.skip_start=0;
         EXPECT(said(92) && !b.mission.run.route_on);
+        EXPECT(saw_out(ACR_MSO_FADE_IN, 20));
+        /* Even if five defenders disappear during insertion, the second
+         * wave cannot enter until the convoy and pilot are released. */
+        static acr_gen1_battle transport_intro;
+        transport_intro=b;
+        for (int r=4;r<=8;++r) kill(r);
+        for (int t=141;t<380;++t) acr_gen1_mission_tick(&b);
+        EXPECT(!rec(11)->active && !said(93));
+        acr_gen1_mission_tick(&b);
+        EXPECT(rec(11)->active && b.mission.run.control_at==380);
+        b=transport_intro;
         for(int t=141;t<380;++t)acr_gen1_mission_tick(&b);
         EXPECT(!b.mission.run.route_on && b.mission.run.frozen);
         acr_gen1_mission_tick(&b);
+        EXPECT(!acr_gen1_convoy_camera(&b,eye,focus));
         EXPECT(b.mission.run.control_at==380 && b.mission.run.route_on==7);
         EXPECT(rec(4)->active && rec(5)->active && rec(6)->active && rec(15)->active);
         EXPECT(!rec(11)->active&&!b.mission.end_ticks);
@@ -1580,9 +2024,10 @@ int main(void) {
         full += spec.full;
         for (int k = 0; spec.full && k < spec.notes; ++k)     /* the full ones: only cosmetic gaps */
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
-                   !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
+                   !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke") ||
+                   (i == 3 && !strcmp(spec.note[k], "fx:extra_models")));
     }
-    EXPECT(full == 13);                                  /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10, (chat 4t) 18, (chat 4u) 4, (chat 4v) 17, 9 */
+    EXPECT(full == 20);
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -2123,6 +2568,31 @@ int main(void) {
 #undef PRESS
     }
 
+    /* A thaw resumes just the selected placement. It must not replace
+     * damaged units, or change the freeze state of other records. */
+    {
+        static const char js[] =
+            "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":2,\"name\":\"Staging\","
+            "\"detail\":\"full\",\"start_sequence\":false,"
+            "\"units\":[{\"type\":1,\"kind\":\"prop\",\"role\":\"enemy\"}],"
+            "\"events\":[{\"id\":\"stage\",\"when\":{\"ticks_after_load\":0},\"once\":true,"
+            "\"do\":[{\"spawn\":[4,5]},{\"freeze\":[4,5]}]},"
+            "{\"id\":\"release\",\"when\":{\"ticks_after_load\":10},\"once\":true,"
+            "\"do\":[{\"thaw\":[4]}]}]}";
+        char err[64];
+        EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
+        solo(0, -4000);
+        add(4, 1, 0, 0, 8000, 100, 0, 0, 0);
+        add(5, 1, 1000, 0, 8000, 100, 0, 0, 0);
+        acr_gen1_mission_start_spec(&b, 2, &spec, NULL);
+        step(5);
+        EXPECT(rec(4)->active && rec(4)->frozen && rec(5)->frozen);
+        rec(4)->ap = 63;
+        step(10);
+        EXPECT(rec(4)->active && !rec(4)->frozen && rec(4)->ap == 63);
+        EXPECT(rec(5)->active && rec(5)->frozen);
+    }
+
     /* ---- The mission's hook, respawning placements, watcher points, doors used without a blade ---- */
     {
         /* A made-up map: a breakable (section 20, 500 HP) whose event calls the hook with 3; a gate lock
@@ -2473,6 +2943,7 @@ int main(void) {
         add(5, 3, 0, -200, 5000, 10000, 3520, 0, 0);
         rec(5)->yaw = 0;                                 /* facing away from the pilot */
         acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        step(355);
         FIRE_TICKS(160);
         EXPECT(nt == 0 && rec(5)->timer == 0);
         b.f[0].ac.z = 9000 * 64;                         /* now in front of it */
@@ -2492,9 +2963,16 @@ int main(void) {
                 k_type[r - 4] == 1 ? 9830 : k_type[r - 4] == 3 ? 3520 : 1630, 32, 0);
         acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
         EXPECT(rec(4)->brain == ACR_GEN1_BRAIN_CANNON && rec(7)->brain == ACR_GEN1_BRAIN_LAUNCHER);
-        step(1);                                         /* the intro (skipped) takes 4-10: all made */
+        step(1);                                         /* intro takes 4-10 on load */
         for (int r = 4; r <= 10; ++r) EXPECT(rec(r)->active);
-        EXPECT(b.mission.run.radio == 151);
+        step(9);
+        EXPECT(!b.mission.run.radio_serial);
+        step(1);
+        EXPECT(b.mission.run.radio == 63 && b.mission.run.radio_serial == 1);
+        step(344);
+        EXPECT(!saw_out(ACR_MSO_MUSIC, 39) && b.mission.run.frozen);
+        step(1);
+        EXPECT(b.mission.run.radio == 151 && b.mission.run.radio_serial == 2);
         step(70);                                        /* COM 151 clears: music 39 */
         EXPECT(saw_out(ACR_MSO_MUSIC, 39));
         for (int r = 4; r <= 9; ++r) kill(r);
@@ -2512,6 +2990,7 @@ int main(void) {
         add(4, 1, 0, -1200, 5000, 6000, 9830, 32, 0);
         rec(4)->yaw = 2048;                              /* facing the player */
         acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        step(355);
         int missiles = 0;
         for (int t = 0; t < 200; ++t) {
             step(1);
@@ -2523,6 +3002,7 @@ int main(void) {
         solo(0, -20000);
         add(4, 1, 0, -1200, 5000, 6000, 9830, 32, 0);
         acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        step(355);
         step(300);
         EXPECT(b.f[0].ap == b.f[0].ap_max);
     }
@@ -2601,6 +3081,41 @@ int main(void) {
     test_m7_lift();
     test_m18_boarding();
     test_m4();
+    test_film_motion();
+    {
+        char js[512], err[128];
+        const char *fields[] = {
+            "\"animation\":48,\"eye\":[-700,-250,350],\"aim\":[0,0,0]",
+            "\"animation\":true,\"eye\":[1,2,3],\"aim\":[0,0,0]",
+            "\"animation\":48,\"eye\":[1,2.5,3],\"aim\":[0,0,0]",
+            "\"animation\":48,\"eye\":[1,2,3],\"aim\":[0,\"12\",0]",
+            "\"animation\":48,\"eye\":[1,2,3],\"aim\":[0,0,0],\"travel\":\"linear\"",
+            "\"animation\":64,\"eye\":[1,2,3],\"aim\":[0,0,0]",
+            "\"animation\":48,\"eye\":[1,2],\"aim\":[0,0,0]",
+            "\"animation\":48,\"eye\":[1,2,3],\"aim\":[1,0,3]",
+            "\"animation\":48,\"eye\":[1,2,3],\"aim\":[32768,0,0]",
+            "\"animation\":48,\"eye\":[1,2,3],\"aim\":[0,0,0],\"sound\":[11,200,1,2]"
+        };
+        for (size_t k=0;k<sizeof fields/sizeof *fields;++k) {
+            snprintf(js,sizeof js,"{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":4,"
+                     "\"cutscenes\":[{\"n\":1,\"takes\":[4],\"ticks\":150,\"actor_shot\":{%s}}],\"events\":[]}",fields[k]);
+            EXPECT(!!acr_gen1_mspec_parse(js,strlen(js),&spec,err,sizeof err)==(k==0));
+        }
+        const char *cuts[] = {
+            "\"takes\":[65540],\"ticks\":150",
+            "\"takes\":[4],\"ticks\":65537",
+            "\"takes\":[4],\"ticks\":150,\"radio\":[{\"tick\":150,\"line\":0}]",
+            "\"takes\":[4],\"ticks\":150,\"radio\":[{\"tick\":0,\"line\":65536}]",
+            "\"takes\":[4],\"ticks\":150,\"radio\":[{\"tick\":0}]",
+            "\"takes\":[4],\"ticks\":150,\"moves\":[{\"placement\":4,\"put_at\":[0,0,65536]}]",
+            "\"takes\":[4],\"ticks\":150,\"moves\":[{\"placement\":5,\"put_at\":[0,0,0]}]"
+        };
+        for (size_t k=0;k<sizeof cuts/sizeof *cuts;++k) {
+            snprintf(js,sizeof js,"{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":4,"
+                     "\"cutscenes\":[{\"n\":1,%s,\"actor_shot\":{%s}}],\"events\":[]}",cuts[k],fields[0]);
+            EXPECT(!acr_gen1_mspec_parse(js,strlen(js),&spec,err,sizeof err));
+        }
+    }
     test_m17();
     test_m9();
     /* Recovery R2: required records cannot wrap through int16_t and a numeric
@@ -2660,7 +3175,15 @@ int main(void) {
     }
     /* Recovery R2: Nine-Ball must be present, deployed, and defeated. */
     {
-        EXPECT(load(16) && !spec.full && spec.events == 8);
+        EXPECT(load(16) && spec.full && spec.events == 8);
+        int door_event = 0;
+        while (door_event < spec.events && strcmp(spec.ev[door_event].id, "door")) ++door_event;
+        EXPECT(door_event < spec.events);
+        if (door_event < spec.events) {
+            const acr_gen1_mspec_act *a = spec.act + spec.ev[door_event].first_act;
+            EXPECT(spec.ev[door_event].acts == 4 && a[1].op == ACR_MSA_FREEZE &&
+                   a[2].op == ACR_MSA_CUTSCENE && a[3].op == ACR_MSA_THAW);
+        }
         for (int k = 0; k < spec.notes; ++k) EXPECT(strncmp(spec.note[k], "cond:", 5));
         solo(0, -8000);
         acr_gen1_gimmicks_parse("door 24 24 0 0 0 9000 500 750 6 500 159 3 0 0 1 0 0\n", &b.gim);
@@ -2688,8 +3211,12 @@ int main(void) {
         EXPECT(rec(30)->wait == ACR_GEN1_WAIT_HIDDEN && !b.mission.end_ticks);
         door = acr_gen1_door_find(&b.gim, 24);
         acr_gen1_door_set_state(&b.gim, door, 1);
-        step(2);
-        EXPECT(rec(30)->wait == ACR_GEN1_WAIT_NONE && !b.mission.end_ticks);
+        step(1);
+        EXPECT(b.mission.run.actor_cut && rec(30)->frozen && acr_gen1_mspec_pad_locked(&b));
+        step(280);
+        EXPECT(!b.mission.run.actor_cut && b.mission.run.actor_tick==280);
+        step(1);
+        EXPECT(rec(30)->wait == ACR_GEN1_WAIT_NONE && !rec(30)->frozen && !b.mission.end_ticks);
         kill(30);
         step(39);
         EXPECT(!said(69));
@@ -2737,7 +3264,7 @@ int main(void) {
     /* Recovery R3: four distinct physical bomb contacts, not automatic empty
      * watcher completion. The real boss must deploy and die. */
     {
-        EXPECT(load(3) && !spec.full && spec.events == 15);
+        EXPECT(load(3) && spec.full && spec.events == 15);
         EXPECT(acr_gen1_placement_has(spec.later, 5));
         acr_gen1_sections_parse("section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n", &secs);
         for (int i = 8; i <= 11; ++i) {
@@ -2781,6 +3308,31 @@ int main(void) {
         step(199);
         EXPECT(rec(5)->wait == ACR_GEN1_WAIT_HIDDEN);
         step(1);
+        EXPECT(acr_gen1_mspec_frozen(&b) && !said(98));
+        /* At 60 Hz a 310-pass hold is not an integral number of
+         * combat steps. The original sub-tick must survive exactly. */
+        static acr_gen1_battle before_film;
+        before_film=b;
+        b.step_rate=60; b.gen1_rate=22; b.tick_phase=17;
+        step(845);
+        EXPECT(acr_gen1_mspec_frozen(&b) && b.mission.timer==309 && b.tick_phase==17);
+        step(1);
+        EXPECT(!acr_gen1_mspec_frozen(&b) && !b.mission.timer2 && b.tick_phase==17);
+        EXPECT(b.tick_count==before_film.tick_count && b.mission.run.tick==before_film.mission.run.tick);
+        b=before_film;
+        const unsigned arrival=b.mission.run.tick, clock_left=b.mission.clock;
+        const int x_before=b.f[0].ac.x;
+        step(280);
+        EXPECT(rec(4)->age==280 && rec(5)->wait==ACR_GEN1_WAIT_HIDDEN);
+        step(1);
+        EXPECT(rec(5)->active && rec(5)->y==rec(4)->y+4*64);
+        step(14);
+        EXPECT(rec(5)->y==rec(4)->y+480*64 && rec(5)->age==0);
+        step(14);
+        EXPECT(acr_gen1_mspec_frozen(&b) && !said(98));
+        step(1);
+        EXPECT(!acr_gen1_mspec_frozen(&b) && rec(4)->age==310);
+        EXPECT(b.mission.run.tick==arrival && b.mission.clock==clock_left && b.f[0].ac.x==x_before);
         EXPECT(rec(5)->wait == ACR_GEN1_WAIT_NONE && said(98));
         EXPECT(abs(rec(5)->x / 64 - ACR_GX(-7000)) <= 2);
         EXPECT(rec(5)->z / 64 == -3000 && rec(5)->y / 64 == -14480);
@@ -2798,6 +3350,7 @@ int main(void) {
         EXPECT(!b.mission.end_ticks);
         step(1);
         EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && !b.mission.clock);
+        check_ending_radio(0);
         /* Missing bomb and absent boss cannot satisfy the sequence. */
         secs.point[11].used = 0;
         solo(0, -5000);
@@ -2810,12 +3363,13 @@ int main(void) {
         EXPECT(!acr_gen1_mspec_flag(&b, "bombs_4") && !b.mission.end_ticks);
         b.mission.clock = 11; step(1);
         EXPECT(!b.mission.clock && !b.mission.end_ticks && saw_out(ACR_MSO_FADE_WHITE, 1));
+        EXPECT(saw_out(ACR_MSO_MUSIC, 20));
         step(1);
         EXPECT(saw_out(ACR_MSO_FADE_IN, 17));
         step(16);
         EXPECT(!b.mission.end_ticks);
         step(1);
-        EXPECT(said(158));
+        EXPECT(said(158) && !said(153));
         EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
         /* All bombs but no boss: still not victory. */
         secs.point[11].used = 1;
@@ -2829,7 +3383,7 @@ int main(void) {
     /* Enemy Fortress: preserve dormant actor/prop counting and the two
      * recovered delays. Explicitly exercise missing Stalker failure safety. */
     {
-        EXPECT(load(5) && !spec.full && spec.events == 8);
+        EXPECT(load(5) && spec.full && spec.events == 9);
         for (int missing = 0; missing <= 1; ++missing) {
             solo(0, -5000);
             for (int i = 4; i <= 22; ++i) {
@@ -2839,7 +3393,9 @@ int main(void) {
             }
             acr_gen1_mission_start_spec(&b, 5, &spec, NULL);
             for (int i = 0; i < b.units; ++i) b.unit[i].brain = ACR_GEN1_BRAIN_NONE;
-            step(281);
+            step(1);
+            EXPECT(saw_out(ACR_MSO_FADE_IN, 20) && acr_gen1_mspec_pad_locked(&b));
+            step(280);
             EXPECT(b.mission.run.control_at == 280);
             EXPECT(rec(15)->wait == ACR_GEN1_WAIT_HIDDEN && !b.mission.end_ticks);
             for (int i = 6; i <= 14; ++i) kill(i);

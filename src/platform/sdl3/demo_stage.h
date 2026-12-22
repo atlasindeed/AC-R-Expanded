@@ -29,6 +29,7 @@ typedef struct demo_stage {
     char name[32];
     acr_gen1_stage collision;
     int32_t start[2][4];            /* x, y (down), z, facing */
+    int32_t record1[3];             /* original start_1 before the mission drop override */
     int32_t record0[4];             /* mission maps: placement 0 (the player's), as start[]; */
     int     record0_ok;             /* 0 when the import has no objects.toml */
     acr_vtx *tris, *semi, *edges;   /* drawn: solid faces, see-through faces, outlines */

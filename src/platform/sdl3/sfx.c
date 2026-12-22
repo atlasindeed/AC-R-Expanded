@@ -5,6 +5,11 @@
  * voice priorities are the VS engine's (FDAT 209); the warnings' timing is
  * battle_warn.c. Shot volumes are still set by ear. */
 #include "sfx.h"
+#include "mission_cues.h"
+#include "actor_feet.h"
+#include "mission_mix_probe.h"
+#include "acr_moa_bank.h"
+#include "acr_sfx_moa.h"
 #include "battle_warn.h"
 
 #include <SDL3/SDL.h>
@@ -17,7 +22,7 @@ enum {
     S_LANDING = 13, S_MACHINE_GUN = 14, S_MISSILE = 18, S_PULSE = 20, S_RIFLE = 21, S_BLADE = 23,
     S_PERIMETER = 27, S_AP_LOW = 28, S_RED_ZONE = 29, S_DRAINED = 30, S_BOOST = 31,
     S_LOCK_NEW = 32, S_LOCK_FULL = 33, S_BIG_EXPLOSION = 34, S_LEG_HUM = 37 /* sound 13, loops */,
-    S_COUNT = 39
+    S_CARRIER = 39, S_HATCH, S_RELEASE, S_SPRAY, S_COUNT
 };
 /* The hard landing's thud is sound 5: the cannon's sample, #12. */
 #define S_HARD_LANDING S_CANNON
@@ -27,6 +32,7 @@ enum {
  * the lowest-weight one below its own weight (VS 0x80053154); the two
  * area / AP alarms (5,000) beat everything. 0 = 1,000. */
 static const uint16_t k_weight[S_COUNT] = {
+    [S_CARRIER] = 100, [S_HATCH] = 100, [S_RELEASE] = 100, [S_SPRAY] = 500,
     [S_FOOTSTEP] = 200, [S_EXPLOSION] = 500, [S_BOOST_START] = 900, [S_MACHINE_GUN] = 200,
     [S_MISSILE] = 200, [19] = 200, [S_RIFLE] = 200, [S_BOOST] = 200, [S_BIG_EXPLOSION] = 600,
     [S_PERIMETER] = 5000, [S_AP_LOW] = 5000,
@@ -70,8 +76,24 @@ static int g_log, g_tried, g_ok;
  * while a fight is updating them: once the fight stops calling in (menus,
  * results, a screen opened mid-round) the mixer lets them go, so a boost
  * held as the fight ended can't keep playing over the menus. */
-static uint64_t g_fight_ns;
-#define LOOP_TIMEOUT_NS 200000000ull
+static SDL_AtomicInt g_fight_ms;
+static SDL_AtomicInt g_actor_capture;
+
+static void fight_heartbeat(void) {
+    SDL_SetAtomicInt(&g_fight_ms, (int)(SDL_GetTicks() & 0x7fffffff));
+}
+
+void sfx_actor_capture(int active) {
+    /* Keep the menu watchdog bounded even if a QA capture hangs. */
+    fight_heartbeat();
+    SDL_SetAtomicInt(&g_actor_capture, active);
+}
+
+static int loops_expired(void) {
+    const unsigned timeout = SDL_GetAtomicInt(&g_actor_capture) ? 5000u : 200u;
+    const unsigned last = (unsigned)SDL_GetAtomicInt(&g_fight_ms);
+    return (((unsigned)SDL_GetTicks() - last) & 0x7fffffffu) > timeout;
+}
 
 /* ---- the mixer (the audio thread; the stream's lock guards g_v) ---- */
 
@@ -91,7 +113,7 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
     (void)total;
     const int out = user != NULL;   /* 1: player 2's own output */
     float buf[2 * 512];
-    if (SDL_GetTicksNS() - g_fight_ns > LOOP_TIMEOUT_NS)
+    if (loops_expired())
         for (int i = 0; i < VOICES; ++i) if (g_v[i].key) { g_v[i].s = NULL; g_v[i].key = 0; }
     while (additional > 0) {
         const int frames = SDL_min(additional / 8 + 1, 512);
@@ -182,11 +204,59 @@ static void load_loops(const char *dir) {
         if (next) *next++ = 0;
         int v;
         if (SDL_sscanf(line, "n = %d", &v) == 1) n = v;
-        else if (SDL_sscanf(line, "loop_start = %d", &v) == 1 && n > 0 && n < S_COUNT && g_s[n].pcm)
+        else if (SDL_sscanf(line, "loop_start = %d", &v) == 1 && n > 0 && n < S_CARRIER && g_s[n].pcm)
             g_s[n].loop_start = v < g_s[n].frames ? v : -1;
         line = next;
     }
     SDL_free(t);
+}
+
+/* Load up to three consecutive program-0 tones as a group.
+ * The first 'loops' tones require a valid imported loop point. */
+static int load_map_bank(const char *dir, int file, unsigned slot, unsigned tone,
+                         int first, int count, int loops) {
+    if (count<1 || count>3 || first<1 || first>S_COUNT-count || loops<0 || loops>count) return 0;
+    char path[1200];
+    if (SDL_snprintf(path,sizeof path,"%s/unpacked/GG/COM/FDAT/%03d.bin",dir,file)>=(int)sizeof path) return 0;
+    size_t bytes=0;
+    Uint8 *raw=SDL_LoadFile(path,&bytes);
+    if (!raw) return 0;
+    sample bank[3]={{0}};
+    int ok=0;
+    for (int i=0;i<count;++i) {
+        acr_moa_tone t;
+        if (!acr_moa_map_tone(raw,bytes,slot,0,tone+(unsigned)i,&t)) goto done;
+        const size_t cap=t.bytes/16*28;
+        Sint16 *pcm=SDL_malloc(cap*sizeof *pcm);
+        if (!pcm) goto done;
+        long loop=-1;
+        size_t n=acr_moa_vag_decode(t.data,t.bytes,pcm,cap,&loop);
+        sample *s=&bank[i];
+        s->pcm=SDL_malloc(n*sizeof *s->pcm);
+        if (s->pcm) {
+            for (size_t k=0;k<n;++k) s->pcm[k]=(float)pcm[k]/32768.0f*((float)t.volume/127);
+        }
+        SDL_free(pcm);
+        if (!s->pcm || !n || (i<loops && (loop<0 || (size_t)loop>=n))) goto done;
+        s->frames=(int)n;
+        s->loop_start=i<loops ? (int)loop : -1;
+        /* SPU native 44.1 kHz, note 60 relative to tone centre 72. */
+        s->step=44100.0/MIX_RATE*pow(2.0,(60-t.centre)/12.0);
+    }
+    SDL_memcpy(&g_s[first],bank,count*sizeof *bank);
+    ok=1;
+done:
+    if (!ok) for (int i=0;i<count;++i) SDL_free(bank[i].pcm);
+    SDL_free(raw);
+    return ok;
+}
+
+static int load_carrier(const char *dir) {
+    return load_map_bank(dir,19,59,0,S_CARRIER,3,2); /* Destroy Cannon, IDs 181..183 */
+}
+
+static int load_spray(const char *dir) {
+    return load_map_bank(dir,24,1,2,S_SPRAY,1,1); /* Recover Meteorite, ID 66 */
 }
 
 int sfx_open(const char *import_dir) {
@@ -197,9 +267,11 @@ int sfx_open(const char *import_dir) {
     g_log = SDL_getenv("ACR_SFX_LOG") != NULL;
     if (g_env_volume && g_master <= 0) return 0;   /* ACR_SFX_VOLUME=0: no audio at all */
     int any = 0;
-    for (int n = 1; n < S_COUNT; ++n) any |= load_wav(n, import_dir);
+    for (int n = 1; n < S_CARRIER; ++n) any |= load_wav(n, import_dir);
     static const char *const k_menu[4] = { "menu-back", "menu-cursor", "menu-ok", "menu-equip" };
     for (int k = 0; k < 4; ++k) any |= load_named(import_dir, k_menu[k], &g_ui[k]);
+    any |= load_carrier(import_dir);
+    any |= load_spray(import_dir);
     if (!any) return 0;
     load_loops(import_dir);
 #ifdef SDL_PLATFORM_ANDROID
@@ -547,6 +619,7 @@ static struct listener {
     int was_ok;
     uint64_t last_ns;
     float ear[3], ear_yaw;
+    int carrier_tick[2], actor_loop, spray_loop;
     int primed;              /* shot serials learnt since the last reset */
 } g_L[2];
 #define g_seen (g_L[g_side].seen)
@@ -602,6 +675,31 @@ void sfx_wall_breach(const float p[3]) {
     play_at(S_EXPLOSION, p, 127);
 }
 
+/* Use the shot's actual eye for film sounds. Gameplay's place3d
+ * approximates a chase camera with a 650-unit offset from the AC. */
+static void film_levels(const float eye[3], const float aim[3], const float pos[3],
+                        float level, float cut, float fade, float *volume, float *pan) {
+    const float dx = pos[0]-eye[0], dy = pos[1]-eye[1], dz = pos[2]-eye[2];
+    const float fx = aim[0]-eye[0], fz = aim[2]-eye[2];
+    const float d = sqrtf(dx*dx + dy*dy + dz*dz);
+    const float flat = sqrtf(fx*fx + fz*fz);
+    const float v = d < cut ? level * (fade-d) / fade : 0;
+    *volume = v >= 30 ? v / 127 : 0;
+    *pan = d > 1 && flat > 1 ? 0.6f * (dx*fz-dz*fx) / (d*flat) : 0;
+}
+
+void sfx_mission_sound(const acr_gen1_battle *b, int id) {
+    const acr_gen1_fall *f = &b->mission.run.fall;
+    float eye[3], aim[3];
+    if (id == 7 && f->meteor && f->contact && meteor_camera(b,0,eye,aim)) {
+        /* US FDAT 020 800A3940. Shared sound 7 maps to sample 34. */
+        const float pos[] = { (float)ACR_GX(f->center[0]), -(float)f->center[1], (float)f->center[2] };
+        float v, pan;
+        film_levels(eye,aim,pos,127,30000,30000,&v,&pan);
+        play(S_BIG_EXPLOSION,v,pan);
+    }
+}
+
 static void hold_at(int key, int n, int on, const float p[3], float gvol, int sixteenths) {
     float v = 0, pan = 0;
     if (on) place3d(p, gvol, CUT_NEAR, FADE_NEAR, &v, &pan);
@@ -652,6 +750,113 @@ static void missile_loop(int k, const acr_gen1_shot *s, int on) {
     hold_ex(KEY_MISSILE + k, S_MISSILE_LOOP, on && v > 0.0f, v, pan, pitch);
 }
 
+/* FDAT 015 800A188C and 800A1F80. These are unsigned interpolants,
+ * even when the pitch byte crosses from 255 to 0. The enemy holds
+ * the lowering key 14 passes longer. */
+static void carrier_levels(int pass, int enemy, int *volume, int *pitch) {
+    static const int keys[][3]={
+        {60,127,253},{80,110,255},{40,100,0},{121,100,0},
+        {40,127,254},{40,127,253},{120,127,252},{900,127,251}
+    };
+    int v=127, p=253;
+    for (unsigned i=0;i<sizeof keys/sizeof keys[0];++i) {
+        const int duration=keys[i][0]+(i==3 && enemy ? 14 : 0);
+        const int left=duration-pass;
+        if (left>0) {
+            *volume=keys[i][1]+(v-keys[i][1])*left/duration;
+            *pitch=keys[i][2]+(p-keys[i][2])*left/duration;
+            return;
+        }
+        pass-=duration;
+        v=keys[i][1]; p=keys[i][2];
+    }
+    *volume=0; *pitch=0;
+}
+
+enum { KEY_CARRIER=KEY_MISSILE+ACR_GEN1_MAX_SHOTS, KEY_ACTOR=KEY_CARRIER+4, KEY_SPRAY };
+
+/* One key per listener, separate from the pilot's boost loop. Command
+ * 0E in Regulon's track requests sound 11 (shared sample 31). */
+static void actor_audio(const acr_gen1_battle *b) {
+    const acr_gen1_unit *unit;
+    const acr_gen1_actor_shot *shot=acr_gen1_film_actor(b,&unit);
+    int *last=&g_L[g_side].actor_loop;
+    int *wet=&g_L[g_side].spray_loop;
+    if (!shot && !*last && !*wet) return;
+    float v=0, pan=0, eye[3], aim[3], pos[3];
+    float spray=0, side=0;
+    int pitch=0;
+    if (shot && shot->sound==11 && actor_camera(b,0,eye,aim) &&
+        acr_gen1_film_actor_position(b,0,pos)) {
+        pos[0]=ACR_GX(pos[0]);
+        pos[1]=-pos[1];
+        film_levels(eye,aim,pos,shot->volume,shot->cut,shot->fade,&v,&pan);
+        /* FDAT 207, 800931A4 and 8008CE48. Only the first plume
+         * requests sound 66. Use the actor waterline for spatial audio. */
+        const unsigned tick=b->mission.run.actor_tick;
+        int w,h;
+        if (g_s[S_SPRAY].pcm && actor_spray_enabled(b,shot) &&
+            actor_spray_origin(b,unit,tick,pos) && actor_spray_size(tick,0,0,&w,&h)) {
+            const int delta=(h/4)/8;
+            pitch=16-delta;
+            film_levels(eye,aim,pos,50+delta,5333,6666,&spray,&side);
+        }
+    }
+    if (g_log && !*last && v>0) SDL_Log("actor boost: sample %d level %.3f pan %+.2f",S_BOOST,(double)v,(double)pan);
+    if (g_log && *last && v<=0) SDL_Log("actor boost: stopped");
+    *last=v>0;
+    hold_ex(KEY_ACTOR,S_BOOST,*last,v,pan,0);
+    if (g_log && *wet!=(spray>0)) SDL_Log("actor spray: sound 66 %s",spray>0 ? "started" : "stopped");
+    *wet=spray>0;
+    hold_ex(KEY_SPRAY,S_SPRAY,*wet,spray,side,pitch);
+}
+
+static void carrier_audio(const acr_gen1_battle *b) {
+    if (!g_s[S_CARRIER].pcm) return;
+    const acr_gen1_mission *m=&b->mission;
+    const int cannon=m->run.on && m->spec && m->spec->slot==3 &&
+                     !m->spec->ours && !strcmp(m->spec->game,"moa") && !m->result;
+    for (int enemy=0;enemy<2;++enemy) {
+        int *last=&g_L[g_side].carrier_tick[enemy];
+        const acr_gen1_unit *ship=NULL;
+        if (cannon && (enemy || (!m->run.skip_start && m->run.carrier_record==6))) {
+            for (int j=0;j<b->units;++j) {
+                const acr_gen1_unit *u=&b->unit[j];
+                if (u->record==(enemy ? 4 : 6) && u->type==(enemy ? 2 : 1) &&
+                    u->active && !u->down) { ship=u; break; }
+            }
+        }
+        const int tick=ship ? (enemy ? (int)ship->age : (int)m->run.tick) : 0;
+        if (!tick && !*last) continue;
+        const int pass=tick-1;
+        float v=0, pan=0;
+        int pitch=0;
+        if (tick) {
+            int level;
+            carrier_levels(pass,enemy,&level,&pitch);
+            const float pos[]={(float)ship->x/64,-(float)ship->y/64,(float)ship->z/64};
+            place3d_ex(pos,(float)level,13000,14000,1,&v,&pan);
+            /* The pilot can be far beyond earshot during the enemy
+             * close-up. Use the shot's eye for its engine distance. */
+            float eye[3], look[3];
+            if (enemy && tollkeeper_camera(b,eye,look)) {
+                float d=0;
+                for (int k=0;k<3;++k) d+=(pos[k]-eye[k])*(pos[k]-eye[k]);
+                v=((float)level/127)*(1-sqrtf(d)/14000);
+                pan=0;
+            }
+        }
+        hold_ex(KEY_CARRIER+2*enemy,S_CARRIER,v>0,v,pan,pitch);
+        /* 800A2094: hold ID 182 while clip two is moving. The reverse
+         * is interrupted after twenty passes by the next command. */
+        const int reverse=enemy ? 295 : 281;
+        const int moving=(pass>=220 && pass<244) || (pass>=reverse && pass<reverse+20);
+        hold_ex(KEY_CARRIER+2*enemy+1,S_HATCH,moving,1,0,0);
+        if (*last && *last<=260 && tick>260) play(S_RELEASE,1,0);
+        *last=tick;
+    }
+}
+
 static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns);
 
 void sfx_update(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns) {
@@ -675,7 +880,7 @@ void sfx_update(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns) 
 }
 
 static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns) {
-    g_fight_ns = SDL_GetTicksNS();
+    fight_heartbeat();
     float dt = g_last_ns ? (float)(now_ns - g_last_ns) / 1e6f : 0.0f;
     if (dt > 100.0f) dt = 100.0f;
     g_last_ns = now_ns;
@@ -685,6 +890,9 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
     const int me = l->view >= 0 && l->view < ACR_GEN1_MAX_FIGHTERS ? l->view : 0;
     ac_pos(b, me, g_ear);
     g_ear_yaw = (float)b->f[me].ac.syaw * (6.2831853f / 4096.0f);
+
+    carrier_audio(b);
+    actor_audio(b);
 
     /* Shots: a new one fires, a rocket or missile ending is a blast. Each
      * shot carries a serial, so one that fired and ended between two
@@ -911,4 +1119,212 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         if (l->beeps & BATTLE_WARN_BEEP_RED_ZONE) play(S_RED_ZONE, 100.0f / 127.0f, 0);
         if (l->beeps & BATTLE_WARN_BEEP_DRAINED) play(S_DRAINED, 90.0f / 127.0f, 0);
     }
+}
+
+/* Process-only validation. Use a real SDL float stream without opening
+ * a device. No PCM leaves the process. */
+static int sample_voices(int n) {
+    int count=0;
+    for (int j=0;j<VOICES;++j)
+        if (g_v[j].s && g_v[j].n==n) ++count;
+    return count;
+}
+
+int sfx_carrier_check(const char *dir) {
+    static acr_gen1_battle b;
+    static acr_gen1_mspec spec;
+    const SDL_AudioSpec format={SDL_AUDIO_F32,2,MIX_RATE};
+    int result=1;
+    if (g_tried || !load_carrier(dir)) {
+        SDL_Log("Carrier audio requires slot 59 in unpacked FDAT 019");
+        return 1;
+    }
+#define AUDIO_REQUIRE(c) do { if (!(c)) { SDL_Log("Carrier check failed at %d: %s",__LINE__,#c); goto done; } } while (0)
+    g_stream=SDL_CreateAudioStream(&format,&format);
+    AUDIO_REQUIRE(g_stream);
+    /* Simulate slow readback without sleeping in CI. */
+    for (int active=0; active<=1; ++active) {
+        sfx_actor_capture(active);
+        SDL_SetAtomicInt(&g_fight_ms, (int)((SDL_GetTicks()-500u) & 0x7fffffff));
+        AUDIO_REQUIRE(loops_expired()==!active);
+    }
+    SDL_SetAtomicInt(&g_fight_ms, (int)((SDL_GetTicks()-6000u) & 0x7fffffff));
+    AUDIO_REQUIRE(loops_expired());
+    sfx_actor_capture(0);
+    AUDIO_REQUIRE(!loops_expired());
+    g_ok=1;
+    for (int k=0;k<3;++k) {
+        const int n=S_CARRIER+k;
+        const sample *s=&g_s[n];
+        const int frames[]={12460,16212,19684}, loops[]={140,13860,-1};
+        AUDIO_REQUIRE(s->frames==frames[k] && s->loop_start==loops[k]);
+        sfx_reset();
+        if (k<2) hold_ex(KEY_CARRIER+k,n,1,1,0,0);
+        else play(n,1,0);
+        float peak=0;
+        for (int block=0;block<100;++block) {
+            float out[1024];
+            fight_heartbeat();
+            feed(NULL,g_stream,(int)sizeof out,0);
+            AUDIO_REQUIRE(SDL_GetAudioStreamData(g_stream,out,sizeof out)==sizeof out);
+            for (int j=0;j<1024;++j) {
+                AUDIO_REQUIRE(isfinite(out[j]) && fabsf(out[j])<=1);
+                if (fabsf(out[j])>peak) peak=fabsf(out[j]);
+            }
+        }
+        AUDIO_REQUIRE(peak>0.001f && sample_voices(n)==(k<2));
+        SDL_Log("Carrier sound %d frames %d loop %d peak %.4f",181+k,s->frames,s->loop_start,(double)peak);
+    }
+    SDL_strlcpy(spec.game,"moa",sizeof spec.game);
+    spec.slot=3;
+    b.mission.spec=&spec;
+    b.mission.run.on=1;
+    b.mission.run.carrier_record=6;
+    b.units=1;
+    for (int enemy=0;enemy<=1;++enemy) {
+        sfx_reset();
+        b.unit[0].record=enemy ? 4 : 6;
+        b.unit[0].type=enemy ? 2 : 1;
+        b.unit[0].active=1;
+        b.mission.phase=(int8_t)enemy;
+        for (int t=0;t<400;++t) {
+            b.mission.run.tick=enemy ? 1100u : (unsigned)t+1;
+            b.unit[0].age=(uint16_t)(t+1);
+            if (enemy && t==310) b.mission.phase=0;
+            if (t==260) continue; /* cross the release between renders */
+            const int reverse=enemy ? 295 : 281;
+            for (int draw=0;draw<2;++draw) {
+                g_clock_ms+=50;
+                carrier_audio(&b);
+                AUDIO_REQUIRE(sample_voices(S_CARRIER)==1);
+                AUDIO_REQUIRE(sample_voices(S_HATCH)==((t>=220 && t<244) || (t>=reverse && t<reverse+20)));
+                AUDIO_REQUIRE(sample_voices(S_RELEASE)==(t>260));
+            }
+        }
+        b.unit[0].active=0;
+        carrier_audio(&b);
+        AUDIO_REQUIRE(!sample_voices(S_CARRIER) && !sample_voices(S_HATCH));
+    }
+    sfx_reset();
+    spec.ours=1;
+    b.unit[0].active=1;
+    carrier_audio(&b);
+    AUDIO_REQUIRE(!sample_voices(S_CARRIER));
+    SDL_Log("Carrier audio: both flights, skipped release, repeated draws, retirement and custom exclusion passed");
+    result=0;
+done:
+    sfx_close();
+    return result;
+#undef AUDIO_REQUIRE
+}
+
+int mission_mix_probe_begin(mission_mix_probe *p, const char *root, int rate, int map) {
+    const SDL_AudioSpec format={SDL_AUDIO_F32,2,MIX_RATE};
+    if (g_tried || g_ok || (rate!=22 && rate!=60) || (map!=3 && map!=4)) return 0;
+    if (map==3 && !load_carrier(root)) return 0;
+    if (map==4) {
+        if (!load_wav(S_BIG_EXPLOSION,root) || !load_wav(S_BOOST,root) || !load_spray(root)) { sfx_close(); return 0; }
+        load_loops(root);
+        if (g_s[S_BOOST].loop_start<0) { sfx_close(); return 0; }
+    }
+    p->map=map;
+    g_stream=SDL_CreateAudioStream(&format,&format);
+    if (!g_stream) { sfx_close(); return 0; }
+    g_ok=1;
+    sfx_reset();
+    p->active=1;
+    p->rate=rate;
+    return 1;
+}
+
+int mission_mix_probe_step(mission_mix_probe *p, const acr_gen1_battle *b) {
+    ac_pos(b,0,g_ear);
+    g_ear_yaw=(float)b->f[0].ac.syaw*(6.2831853f/4096.0f);
+    g_clock_ms+=1000.0f/(float)p->rate;
+    if (p->map==4) {
+        const acr_gen1_mspec_run *r=&b->mission.run;
+        if (sample_voices(S_BOOST)!=p->actor_on || sample_voices(S_SPRAY)!=p->actor_on) return 0;
+        actor_audio(b);
+        /* A held voice must retain its sample cursor across updates.
+         * The probe owns the stream and advances it only in feed below. */
+        if (p->actor_on && r->actor_cut) {
+            for (int j=0;j<VOICES;++j) {
+                const voice *v=&g_v[j];
+                if (v->s && v->n==S_SPRAY && (v->key!=KEY_SPRAY || v->pos<=0 ||
+                    (v->l<=0 && v->r<=0))) return 0;
+            }
+        }
+        const int playing=sample_voices(S_BOOST);
+        if (playing!=!!r->actor_cut || sample_voices(S_SPRAY)!=playing) return 0;
+        if (playing) {
+            if (!p->actor_on) ++p->actor_starts;
+            ++p->actor_steps;
+        }
+        p->actor_on=playing;
+        if ((uint16_t)(r->out_serial-p->serial)>ACR_GEN1_MSPEC_OUTBOX) return 0;
+        for (; p->serial!=r->out_serial; ++p->serial) {
+            const int i=p->serial % ACR_GEN1_MSPEC_OUTBOX;
+            if (r->out[i].kind!=ACR_MSO_SOUND) continue;
+            const uint64_t before=g_last_start[S_BIG_EXPLOSION];
+            sfx_mission_sound(b,r->out[i].v);
+            if (before!=g_last_start[S_BIG_EXPLOSION]) {
+                if (r->tick!=397 || sample_voices(S_BIG_EXPLOSION)!=1) return 0;
+                ++p->impacts;
+            }
+        }
+    } else {
+        const uint64_t release=g_last_start[S_RELEASE];
+        carrier_audio(b);
+        if (release!=g_last_start[S_RELEASE]) {
+            if (sample_voices(S_RELEASE)!=1) return 0;
+            ++p->releases;
+        }
+        const int hatch=sample_voices(S_HATCH);
+        if (hatch && !p->hatch_on) ++p->hatches;
+        p->hatch_on=hatch;
+        for (int i=0;i<VOICES;++i)
+            if (g_v[i].s && g_v[i].n==S_CARRIER)
+                p->engines|=g_v[i].key==KEY_CARRIER ? 1 : 2;
+    }
+    /* Render the exact fractional number of frames per gameplay step.
+     * feed requests one more frame than the byte count divided by 8. */
+    p->remainder+=MIX_RATE;
+    const int frames=p->remainder/p->rate;
+    p->remainder%=p->rate;
+    float out[2*((MIX_RATE+21)/22)];
+    const int bytes=frames*8;
+    fight_heartbeat();
+    feed(NULL,g_stream,bytes-1,0);
+    if (SDL_GetAudioStreamData(g_stream,out,bytes)!=bytes) return 0;
+    for (int i=0;i<2*frames;++i) {
+        if (!isfinite(out[i]) || fabsf(out[i])>1) return 0;
+        float *peak=p->actor_on ? &p->actor_peak : &p->peak;
+        if (fabsf(out[i])>*peak) *peak=fabsf(out[i]);
+    }
+    return 1;
+}
+
+int mission_mix_probe_end(mission_mix_probe *p, int interrupted) {
+    int ok;
+    if (p->map==4) {
+        SDL_Log("Meteor mix %d Hz: impacts %d, peak %.4f",p->rate,p->impacts,(double)p->peak);
+        SDL_Log("Actor mix %d Hz: starts %d, steps %d, peak %.4f",p->rate,p->actor_starts,p->actor_steps,(double)p->actor_peak);
+        SDL_Log("Spray mix %d Hz: sound 66 held with boost for %d steps",p->rate,p->actor_steps);
+        /* Includes frame zero. The retry probe interrupts on arrival
+         * at frame 35. A normal run releases on arrival at frame 150. */
+        const int steps=interrupted ? 1+(35*p->rate+21)/22 : (150*p->rate+21)/22;
+        ok=p->impacts==1 && p->peak>0.001f && !sample_voices(S_BIG_EXPLOSION) &&
+           p->actor_peak>0.001f && p->actor_starts==1 && p->actor_on==interrupted &&
+           p->actor_steps==steps && sample_voices(S_BOOST)==interrupted && sample_voices(S_SPRAY)==interrupted;
+    } else {
+        SDL_Log("Carrier mix %d Hz: engines %d, hatch starts %d, releases %d, peak %.4f",
+                p->rate,p->engines,p->hatches,p->releases,(double)p->peak);
+        ok=p->engines==3 && p->hatches==4 && p->releases==2 && p->peak>0.001f &&
+           !sample_voices(S_CARRIER) && !sample_voices(S_HATCH) && !sample_voices(S_RELEASE);
+    }
+    sfx_reset();
+    if (sample_voices(S_BOOST) || sample_voices(S_SPRAY) || g_L[g_side].actor_loop || g_L[g_side].spray_loop) ok=0;
+    sfx_close();
+    p->active=0;
+    return ok;
 }

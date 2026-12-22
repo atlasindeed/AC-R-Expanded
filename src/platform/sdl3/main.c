@@ -83,6 +83,10 @@
 #include "battle_hud.h"
 #include "fight_intro.h"
 #include "mission_intro.h"
+#include "mission_cues.h"
+#include "chase_camera.h"
+#include "mission_reader.h"
+#include "acr_gen1_film.h"
 #include "hud_look.h"
 #include "battle_warn.h"
 #include "rumble.h"
@@ -1616,47 +1620,10 @@ static demo_stage g_stage;
 #define CAM_EYE_RATE   (22.0f / 3.0f)
 #define CAM_LOOK_RATE  22.0f
 
-/* The eye's box pushed out of the stage (0x800758F0, up to 6 tries, mask 5):
- * `half` either side across, `up` above and below. Render coords (y up). */
-static void cam_push_out(const acr_gen1_stage *st, float eye[3], int32_t half, int32_t up) {
-    for (int i = 0; i < 6; ++i) {
-        /* the box's bottom (the stage's y is down) `up` below the eye */
-        const int32_t bottom[3] = { (int32_t)eye[0], (int32_t)-eye[1] + up, (int32_t)eye[2] };
-        int32_t step[3] = { 0, 0, 0 };
-        if (!acr_gen1_stage_try(st, bottom, step, half, 2 * up, ACR_GEN1_STAGE_AC_MASK)) break;
-        if (!step[0] && !step[1] && !step[2]) break;
-        eye[0] += (float)step[0]; eye[1] -= (float)step[1]; eye[2] += (float)step[2];
-    }
-}
-
-/* The eye's spot kept on the AC's side of walls and ceilings (0x80087B90):
- * the line from the follow point to the spot stops at the first polygon
- * (0x80074FA4), then the eye's box (60 across, 100 up and down) is pushed
- * out. Render coords. */
-/* How far from a toward b (render coords) the stage leaves clear: 0..1024 (1024 all the way). */
-/* Tested both ways: a point inside a closed part of the stage (Ocean
- * Platform's deck block) only meets its faces from behind on the way out. */
-static int32_t intro_clear(const acr_gen1_stage *st, const float a[3], const float b[3]) {
-    const int32_t p[3] = { (int32_t)a[0], (int32_t)-a[1], (int32_t)a[2] }, q[3] = { (int32_t)b[0], (int32_t)-b[1], (int32_t)b[2] };
-    int32_t t, u;
-    const int32_t there = acr_gen1_stage_segment(st, p, q, &t) ? t : 1024;
-    const int32_t back = acr_gen1_stage_segment(st, q, p, &u) ? 1024 - u : 1024;
-    return there < back ? there : back;
-}
 /* Something of the stage over the point (a roof, a deck, or the point inside a block). */
 static int intro_covered(const acr_gen1_stage *st, const float a[3]) {
     const float sky[3] = { a[0], a[1] + 20000.0f, a[2] };
-    return intro_clear(st, a, sky) < 1024;
-}
-static void cam_clip(const acr_gen1_stage *st, const float follow[3], float eye[3]) {
-    const int32_t a[3] = { (int32_t)follow[0], (int32_t)-follow[1], (int32_t)follow[2] },
-                  b[3] = { (int32_t)eye[0], (int32_t)-eye[1], (int32_t)eye[2] };
-    int32_t t;
-    if (acr_gen1_stage_segment(st, a, b, &t)) {
-        const float f = (float)t / 1024.0f;
-        for (int c = 0; c < 3; ++c) eye[c] = follow[c] + (eye[c] - follow[c]) * f;
-    }
-    cam_push_out(st, eye, 60, 100);
+    return cam_clear(st, a, sky) < 1024;
 }
 static int g_stage_id = 27, g_stage_on = 0;
 /* A fight's world, set before the fight looks at its stage. MAP SIDE (the
@@ -2168,25 +2135,33 @@ static int hangar_autosave(void) {
     return 0;
 }
 
+#include "save_replace.h"
+
 static int hangar_save(void) {
     char path[1200];
-    static char text[65536];   /* the garage, its paint, the missions record and the saved builds */
     save_path(path, sizeof path);
-    /* AC1 workbench: flying as a Raven, the save keeps the player's own garage */
-    const acr_gen1_hangar *real_ = g_save_slot == 0 ? ac1wb_real_hangar() : NULL;
-    size_t n = acr_gen1_save_write(real_ ? real_ : &g_hangar, text, sizeof text);
-    static char text_arena[32768];
-    if (n < sizeof text) n += acr_gen1_mission_record_write(missions_record(), text + n, sizeof text - n);
-    if (n < sizeof text) n += acr_gen1_builds_write(&g_builds, text + n, sizeof text - n);
-    if (n + sizeof ARENA_MARK < sizeof text) {
-        const size_t an = arena_write_text(text_arena, sizeof text_arena);
-        if (an < sizeof text_arena && n + sizeof ARENA_MARK + an < sizeof text) {
-            memcpy(text + n, ARENA_MARK, sizeof ARENA_MARK - 1); n += sizeof ARENA_MARK - 1;
-            memcpy(text + n, text_arena, an); n += an;
-        }
+    /* Save the player's garage even when flying as a Raven. All section
+     * lengths are bounded by the fixed capacities of the game records. */
+    const acr_gen1_hangar *h = g_save_slot == 0 ? ac1wb_real_hangar() : NULL;
+    if (!h) h = &g_hangar;
+    const size_t garage = acr_gen1_save_write(h, NULL, 0);
+    const size_t missions = acr_gen1_mission_record_write(missions_record(), NULL, 0);
+    const size_t builds = acr_gen1_builds_write(&g_builds, NULL, 0);
+    const size_t arena = arena_write_text(NULL, 0);
+    const size_t prefix = garage + missions + builds;
+    const size_t total = prefix + sizeof ARENA_MARK - 1 + arena;
+    char *text = SDL_malloc(total + 1);
+    int ok = 0;
+    if (text && garage && arena &&
+        acr_gen1_save_write(h, text, garage + 1) == garage &&
+        acr_gen1_mission_record_write(missions_record(), text + garage, missions + 1) == missions &&
+        acr_gen1_builds_write(&g_builds, text + garage + missions, builds + 1) == builds &&
+        arena_write_text(text + total - arena, arena + 1) == arena) {
+        memcpy(text + prefix, ARENA_MARK, sizeof ARENA_MARK - 1);
+        ok = save_replace(path, text, total);
     }
-    const int ok = n < sizeof text && SDL_SaveFile(path, text, n);
-    if (ok && g_save_slot == 0) g_unsaved = 0;
+    SDL_free(text);
+    if (g_save_slot == 0) g_unsaved = !ok;
     return ok;
 }
 
@@ -2215,13 +2190,13 @@ static int hangar_load(void) {
     char *arena_part = text ? SDL_strstr(text, ARENA_MARK) : NULL;
     if (arena_part) *arena_part = 0;
     acr_gen1_hangar h;
-    const int ok = text && acr_gen1_save_read(&h, text);
+    int ok = text && acr_gen1_save_read(&h, text);
+    if (ok && arena_part) ok = arena_read_text(arena_part + sizeof ARENA_MARK - 1);
     if (ok) {
         ac1wb_forget();   /* LOAD while flying as an AC1 Raven: the loaded garage stays */
         memset(missions_record(), 0, sizeof *missions_record());
         acr_gen1_mission_record_read(missions_record(), text);
         acr_gen1_builds_read(&g_builds, text);
-        if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);   /* the save's arena ranks */
         story_adopt_old_save(arena_part ? arena_part + sizeof ARENA_MARK - 1 : NULL);
         missions_mail_check();
     }
@@ -3098,8 +3073,59 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
     return net_link_open(&ns, err, err_size);
 }
 
+static void mission_reader_reset(mission_reader *reader) {
+    mission_reader_start(reader);
+    g_mfade.on = 0;
+}
+
+/* The native campaign pilot generates camera-relative sticks.
+ * Restrict its control override to opt-in, direct, offline QA. */
+static int meteor_qa_requested(void) {
+#if !defined(__ANDROID__) && !defined(ACR_GLES)
+    const char *pilot = SDL_getenv("ACR_MISSION_PILOT");
+    const char *mission = SDL_getenv("ACR_MISSION");
+    return pilot && mission && !strcmp(pilot,"meteor") && !strcmp(mission,"MOA-04");
+#else
+    return 0;
+#endif
+}
+
+#ifndef __ANDROID__
+static int mission_reader_check(void) {
+    mission_reader reader = {1, 1, 1, 1};
+    g_mfade.on = 1;
+    mission_reader_reset(&reader);
+    if (reader.radio || reader.out || reader.tick || reader.line_up || g_mfade.on) return 1;
+    if (mission_reader_first(reader.out, 1) != 0) return 1;
+    if (mission_reader_first(1, 1) != 1) return 1;
+    if (mission_reader_first(65534, 1) != 65534) return 1;
+    if ((uint16_t)(1 - mission_reader_first(65500, 1)) != ACR_GEN1_MSPEC_OUTBOX) return 1;
+    return mission_reader_first(0, 30) != 30 - ACR_GEN1_MSPEC_OUTBOX;
+}
+#endif
+
+#ifndef __ANDROID__
+#include "save_check.inc"
+#endif
+
 int main(int argc, char **argv) {
     SDL_SetAppMetadata("AC:R Expanded", "MoA-M15", "org.acr-expanded.desktop");
+#ifndef __ANDROID__
+    if (argc==3 && !strcmp(argv[1],"--moa-carrier-audio-check")) return sfx_carrier_check(argv[2]);
+    if (argc==2 && !strcmp(argv[1],"--mission-reader-check")) return mission_reader_check();
+    if (argc>=2 && !strcmp(argv[1],"--moa-save-check"))
+        return argc<=3 ? desktop_save_check(argc==3 ? argv[2] : NULL,0) : 2;
+    if (argc >= 2 && !strcmp(argv[1], "--moa-chain-selftest"))
+        return missions_chain_selftest(argc > 2 ? argv[2] : NULL,0);
+    if (argc >= 2 && !strcmp(argv[1],"--moa-chase-check"))
+        return argc==3 ? desktop_save_check(argv[2],1) : 2;
+    if (argc >= 2 && !strcmp(argv[1], "--moa-starts-check"))
+        return argc==3 ? missions_chain_selftest(argv[2],3) : 2;
+    if (argc >= 2 && !strcmp(argv[1], "--moa-opening-check"))
+        return argc==3 ? missions_chain_selftest(argv[2],2) : 2;
+    if (argc >= 2 && !strcmp(argv[1], "--moa-factory-check"))
+        return argc==3 ? missions_chain_selftest(argv[2],1) : 2;
+#endif
     void *block = malloc(ACR_POOLS_TOTAL_BYTES);
     acr_pools pools;
     if (!block || !acr_pools_init(&pools, block, ACR_POOLS_TOTAL_BYTES)) return 1;
@@ -3743,13 +3769,18 @@ int main(int argc, char **argv) {
         if (!g_net && !GEN2_ON() && g_ai_mode && !SDL_getenv("ACR_MISSION_PILOT") && \
             acr_control_profile_parse(controls_profile(0)) == ACR_CONTROL_MODERN && \
             ((i_ == 0 && g_autopilot) || (i_ == 1 && !two_players) || i_ >= 2)) f_->modern = 1; \
+        if (i_==0 && !g_net && !two_players && g_rogue_fight==3 && meteor_qa_requested() && \
+            !strcmp(missions_fly_id(),"MOA-04")) f_->modern=1;                          \
         if (g_proving_ground && i_ < 2) f_->modern = (uint8_t)(i_ == 0 || !g_benchmark || g_benchmark_modern);                               \
         d_->def.no_overdrain = (uint8_t)(i_ == 1 && g_rogue_fight == 2 && arena_fight_no_overdrain()); \
         d_->def.cruise_pct = (uint8_t)(f_->legs == ACR_GEN1_LEGS_TWO ? ACR_GEN1_CRUISE_PCT \
                                        : ACR_GEN1_CRUISE_HEAVY_PCT);                    \
         if (i_ == 1 && GEN2_ON() && !g_net) { gen2_fit_body(f_); gen2_fit_fcs(f_, d_); }   /* [Gen 2] its own AP, hits, FCS */ \
     } while (0)
+    mission_reader reader = {0};
     #define SETUP_FIGHTERS() do {                                                         \
+        if (reader.line_up) { g_radio_until = 0; music_voice_stop(); }                    \
+        mission_reader_reset(&reader);                                                   \
         if (g_proving_ground) {                                                        \
             memset(&battle, 0, sizeof battle);                                         \
             battle.count = 2;                                                         \
@@ -7318,7 +7349,8 @@ int main(int argc, char **argv) {
         const int mission_pilot_on = mission_pilot && *mission_pilot && (SDL_getenv("ACR_MISSION") ||
             (missions_career_sortie() && SDL_getenv("ACR_GAME4_QA"))) &&
             !g_net && !two_players && g_rogue_fight == 3 && battle.mission.run.on;
-        if (mission_pilot_on && ticks && !round_over && SDL_getenv("ACR_MISSION_PILOT_FAST")) ticks = 32;
+        const int pilot_fast = mission_pilot_on && !round_over && SDL_getenv("ACR_MISSION_PILOT_FAST");
+        if (pilot_fast && ticks && !battle.mission.run.actor_cut) ticks = 32;
         last = now;
         battle.step_ms = (uint16_t)(1000 / (g_tick_rate > 0 ? g_tick_rate : 22));
         battle.step_rate = def->step_rate;
@@ -7553,7 +7585,8 @@ int main(int argc, char **argv) {
                         }
                         else SDL_Log("QA route: invalid or unreadable file; combat only");
                     }
-                    SDL_Log("QA mission pilot: %s, ordinary inputs only", mission_pilot);
+                    SDL_Log("QA mission pilot: %s, %s, %d Hz, modern %d, ordinary inputs only",
+                            mission_pilot,id,g_tick_rate,battle.f[0].modern);
                 }
                 prev_tick = tick;
                 SDL_zero(in2[0]); SDL_zero(act[0]);
@@ -7562,6 +7595,11 @@ int main(int argc, char **argv) {
                     acr_gen1_ai_look(&battle, 0, g_stage_on ? g_stage.half : ARENA, &view);
                     const unsigned old = route.next, old_replans=route.replan_attempts;
                     const acr_gen1_nav_status old_status=route.status;
+#if !defined(__ANDROID__) && !defined(ACR_GLES)
+                    if (meteor_qa_requested() && !strcmp(id,"MOA-04"))
+                        missions_meteor_pilot(&battle,&in2[0],&act[0]);
+                    else
+#endif
                     if (acr_gen1_nav_combat_window(&route, &view) ||
                         !qa_route_step(&route, &battle, &in2[0], &act[0]))
                         acr_gen1_ai_step(&pilot, &battle, 0, g_stage_on ? g_stage.half : ARENA, &in2[0], &act[0]);
@@ -7703,14 +7741,21 @@ int main(int argc, char **argv) {
                         if (battle.mission.run.control_at < 0) battle.mission.run.control_at = (int32_t)battle.mission.run.tick;
                     }
                 }
+                const int actor_cut = battle.mission.run.actor_cut;
                 acr_gen1_battle_step(&battle, in2, act);
+                /* Even accelerated QA must present the transition before
+                 * consuming the first voice cue in the next batch. */
+                if (pilot_fast && actor_cut != battle.mission.run.actor_cut) ticks = i+1;
                 if (g_proving_ground && !round_over && !ready_) proving_sample(&battle);
                 {   /* VIBRATION (rumble.h): each player's controller shakes when their AC loses AP */
                     static int32_t rumble_ap_[2];
                     for (int k_ = 0; k_ < 2; ++k_) {
                         const int32_t ap_ = battle.f[k_].ap;
                         SDL_Gamepad *const p_ = (k_ == 0 || two_players) ? ctl[k_] : NULL;
-                        const rumble_out r_ = rumble_for_hit(rumble_ap_[k_], ap_, battle.f[k_].ap_max, g_settings.vibration);
+                        rumble_out r_ = rumble_for_hit(rumble_ap_[k_], ap_, battle.f[k_].ap_max, g_settings.vibration);
+                        const acr_gen1_mspec_run *film_ = &battle.mission.run;
+                        if (!r_.ms && !k_ && wticks && film_->on && film_->fall.meteor && film_->tick)
+                            r_ = rumble_for_meteor(film_->fall.contact, film_->tick-1, g_settings.vibration);
                         if (p_ && r_.ms && !ai_pilot_recording(k_)) SDL_RumbleGamepad(p_, r_.low, r_.high, r_.ms);
                         rumble_ap_[k_] = ap_;
                     }
@@ -7752,8 +7797,11 @@ int main(int argc, char **argv) {
                     }
                 }
                 if (g_stage_on && battle.gim.stage == g_stage.id + 1) {
-                    for (int i_ = 0; i_ < battle.gim.doors; ++i_)
-                        demo_stage_place_area(&g_stage, battle.gim.door[i_].area, battle.gim.door[i_].offset);
+                    for (int i_ = 0; i_ < battle.gim.doors; ++i_) {
+                        const acr_gen1_door *d = &battle.gim.door[i_];
+                        int32_t draw[3];
+                        demo_stage_place_area(&g_stage, d->area, intruders_panel(&battle,d,draw));
+                    }
                     for (int i_ = 0; i_ < battle.gim.breakables; ++i_) {
                         demo_stage_place_area(&g_stage, battle.gim.breakable[i_].area, battle.gim.breakable[i_].offset);
                         if (battle.gim.breakable[i_].has_wreck)
@@ -7826,12 +7874,13 @@ int main(int argc, char **argv) {
                 radio_say(missions_radio(1));
             }
             if (battle.mission.run.on) {   /* a mission played from its spec (acr_gen1_mspec.h) */
-                static uint16_t seen_radio, seen_out;
-                static uint32_t last_tick;
-                static int spec_line_up;   /* the radio box shows the spec's line */
                 const acr_gen1_mspec_run *r_ = &battle.mission.run;
-                if (r_->tick < last_tick) { seen_radio = seen_out = 0; music_voice_stop(); }   /* a new mission */
-                last_tick = r_->tick;
+                if (r_->tick < reader.tick) {
+                    if (reader.line_up) g_radio_until = 0;
+                    music_voice_stop();
+                    mission_reader_reset(&reader);
+                }
+                reader.tick = r_->tick;
                 {   /* Testing aid: ACR_MISSION_WATCH=1 logs, once a second, what the spec's
                      * conditions read: the tick, the section the player is in (by position)
                      * and the one stood on (the floor's, acr_gen1_mspec_floor), the feet's
@@ -7881,8 +7930,7 @@ int main(int argc, char **argv) {
                                     battle.f[k_].current, battle.f[k_].kneeling, (int)battle.f[k_].ac.energy);
                     }
                 }
-                if (r_->radio_serial != seen_radio) {
-                    seen_radio = r_->radio_serial;
+                if (mission_reader_radio(&reader,r_)) {
                     if (r_->radio >= 0) {
                         const char *line_ = r_->radio >= ACR_GEN1_CUSTOM_LINE_BASE ? missions_own_line(r_->radio - ACR_GEN1_CUSTOM_LINE_BASE)
                                                                                    : demo_units_radio(g_import_dir, r_->radio);
@@ -7891,23 +7939,26 @@ int main(int argc, char **argv) {
                         g_radio_until = 0;
                         radio_say(line_ ? line_ : num_);
                         if (!SDL_strncmp(missions_fly_id(), "MOA-", 4)) music_radio_line(r_->radio);
-                        spec_line_up = 1;
+                        reader.line_up = 1;
                     }
                 }
                 /* The line stays as long as the mission's radio says (its
                  * box's own life, chat 4f), not the 5 seconds of radio_say. */
-                if (spec_line_up) {
-                    if (r_->radio < 0) { g_radio_until = 0; spec_line_up = 0; music_voice_stop(); }
+                if (reader.line_up) {
+                    if (r_->radio < 0) { g_radio_until = 0; reader.line_up = 0; music_voice_stop(); }
                     else g_radio_until = SDL_GetTicks() + 1000;
                 }
-                /* Music IDs are original XA IDs; sound IDs still need mapping. */
-                for (; seen_out != r_->out_serial; ++seen_out) {
+                /* Music uses original XA IDs. Route known sound IDs to their banks. */
+                reader.out = mission_reader_first(reader.out, r_->out_serial);
+                for (; reader.out != r_->out_serial; ++reader.out) {
                     static const char *const k_out_[] = { "?", "music", "sound", "fade to black", "fade to white",
                                                           "part", "Raven beaten", "fade from black", "fade from white", "wall breach" };
-                    const int kind_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].kind;
-                    SDL_Log("mission spec: %s %d", k_out_[(unsigned)kind_ < sizeof k_out_ / sizeof *k_out_ ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    const int kind_ = r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].kind;
+                    SDL_Log("mission spec: %s %d", k_out_[(unsigned)kind_ < sizeof k_out_ / sizeof *k_out_ ? kind_ : 0], r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    if (kind_ == ACR_MSO_SOUND)
+                        sfx_mission_sound(&battle, r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v);
                     if (kind_ == ACR_MSO_BREACH && battle.mission.sections) {
-                        const int area_=r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v;
+                        const int area_=r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v;
                         if (area_>=0 && area_<ACR_GEN1_SECTIONS) {
                             const int16_t *c_=battle.mission.sections->s[area_].centre;
                             const float p_[3]={(float)ACR_GX(c_[0]),-(float)c_[1],(float)c_[2]};
@@ -7916,7 +7967,7 @@ int main(int argc, char **argv) {
                         }
                     }
                     if (kind_ == ACR_MSO_MUSIC) {
-                        int song_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v;
+                        int song_ = r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v;
                         if (song_ == 255 || song_ < 0) music_stop();
                         else music_play(song_);
                     }
@@ -7925,16 +7976,16 @@ int main(int argc, char **argv) {
                         g_mfade.on = 1;
                         g_mfade.white = kind_ == ACR_MSO_FADE_WHITE || kind_ == ACR_MSO_FADE_FROM_WHITE;
                         g_mfade.in = kind_ == ACR_MSO_FADE_IN || kind_ == ACR_MSO_FADE_FROM_WHITE;
-                        g_mfade.ticks = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v > 0 ? r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v : 1;
+                        g_mfade.ticks = r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v > 0 ? r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v : 1;
                         g_mfade.at = r_->tick;
                     }
-                    if (kind_ == ACR_MSO_RAVEN && !missions_career_sortie()) arena_mission_raven(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    if (kind_ == ACR_MSO_RAVEN && !missions_career_sortie()) arena_mission_raven(r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v);
                     /* A part found in the mission: yours from this moment, whatever the mission's
                      * end (the MoA disc adds it to the inventory at once and never takes it back;
                      * acr_gen1_mspec.h "Using a point"). */
                     if (kind_ == ACR_MSO_GIVE_PART && !missions_career_sortie()) {
                         int cat_, ix_;
-                        if (acr_gen1_owned_part(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v, &cat_, &ix_)) {
+                        if (acr_gen1_owned_part(r_->out[reader.out % ACR_GEN1_MSPEC_OUTBOX].v, &cat_, &ix_)) {
                             if (g_hangar.owned[cat_][ix_] < ACR_GEN1_OWN_MAX) ++g_hangar.owned[cat_][ix_];
                             hangar_save();
                             SDL_Log("mission spec: part found: category %d part %d, now %d owned", cat_, ix_, g_hangar.owned[cat_][ix_]);
@@ -8116,6 +8167,8 @@ int main(int argc, char **argv) {
         /* Interpolate the shown ACs (already between Gen 1 ticks) between
          * the last two steps. */
         const float a = (float)acr_clock_alpha(&clock) / (float)ACR_FX_ONE;
+        const float film_a = acr_gen1_film_fraction(&battle, g_paused ? 0.0f : a);
+        int film_view = 0;
         const float px = (prev.sx + (ac.sx - prev.sx) * a) / 64.0f;
         const float py = -(prev.sy + (ac.sy - prev.sy) * a) / 64.0f;
         const float pz = (prev.sz + (ac.sz - prev.sz) * a) / 64.0f;
@@ -8185,11 +8238,14 @@ int main(int argc, char **argv) {
             float look[3] = { px + fx * lo, py + lu, pz + fz * lo };
             if (g_stage_on) {   /* walls and ceilings: the spot stays on the AC's side */
                 const float follow[3] = { px, py + pivot, pz };
-                cam_clip(&g_stage.collision, follow, eye);
+                cam_chase_destination(&g_stage.collision, follow, fx, fz, eb, eye);
             }
             {
                 const Uint64 now_ns = SDL_GetTicksNS();
-                const float dt = cam_ok[view] ? (float)(now_ns - cam_ns[view]) / 1e9f : 0.0f;
+                /* An accelerated diagnostic can simulate over half a
+                 * second in one render. Advance the camera by that time. */
+                const float dt = pilot_fast && ticks > 1 && g_tick_rate > 0 ? (float)ticks / (float)g_tick_rate :
+                    cam_ok[view] ? (float)(now_ns - cam_ns[view]) / 1e9f : 0.0f;
                 cam_ns[view] = now_ns;
                 const float ex = eye[0] - cam_eye[view][0], ey = eye[1] - cam_eye[view][1], ez = eye[2] - cam_eye[view][2];
                 if (!cam_ok[view] || ex * ex + ey * ey + ez * ez > 2000.0f * 2000.0f || dt > 0.5f) {
@@ -8205,39 +8261,21 @@ int main(int argc, char **argv) {
                 if (g_stage_on) {
                     const acr_gen1_stage *cs = &g_stage.collision;
                     const float follow[3] = { px, py + pivot, pz };
-                    /* The eased eye can cut a corner through a roof or wall
-                     * (it trails the clipped spot): pulled in toward the AC
-                     * again, then its box (60 every way) pushed out
-                     * (0x80088070). */
-                    {
-                        const int32_t a[3] = { (int32_t)follow[0], (int32_t)-follow[1], (int32_t)follow[2] },
-                                      b[3] = { (int32_t)cam_eye[view][0], (int32_t)-cam_eye[view][1],
-                                               (int32_t)cam_eye[view][2] };
-                        int32_t t;
-                        if (acr_gen1_stage_segment(cs, a, b, &t)) {
-                            const float f = (float)(t > 40 ? t - 40 : 0) / 1024.0f;
-                            for (int c = 0; c < 3; ++c)
-                                cam_eye[view][c] = follow[c] + (cam_eye[view][c] - follow[c]) * f;
-                        }
+                    cam_clip_eased(cs, follow, cam_eye[view]);
+                    if (cam_chase_clearance(cs, follow, fx, fz, eb, eye, cam_eye[view])) {
+                        for (int c = 0; c < 3; ++c) cam_look[view][c] = look[c];
                     }
-                    cam_push_out(cs, cam_eye[view], 60, 60);
-                    /* Between the floor and the ceiling over the eye (the
-                     * fight's y is down). Both are looked for from the AC's
-                     * height, not the eye's: from the eye, a roof less than
-                     * 400 over it was taken for the floor and the camera was
-                     * lifted through it. */
-                    const int32_t ex = (int32_t)cam_eye[view][0], ez = (int32_t)cam_eye[view][2],
-                                  fol = (int32_t)-follow[1];
-                    int32_t fy, cy;
-                    const int has_floor = acr_gen1_stage_floor(cs, ex, ez, fol, &fy);
-                    const int has_ceil = acr_gen1_stage_ceiling(cs, ex, ez, fol, &cy);
-                    if (has_floor && cam_eye[view][1] < (float)-fy + 100.0f)
-                        cam_eye[view][1] = (float)-fy + 100.0f;
-                    if (has_ceil && cam_eye[view][1] > (float)-cy - 60.0f &&
-                        (!has_floor || cy + 60 < fy - 100))
-                        cam_eye[view][1] = (float)-cy - 60.0f;
                 } else if (cam_eye[view][1] < 100.0f) cam_eye[view][1] = 100.0f;
                 for (int c = 0; c < 3; ++c) { eye[c] = cam_eye[view][c]; look[c] = cam_look[view][c]; sky_eye[c] = eye[c]; }
+                if (mission_pilot_on && SDL_getenv("ACR_CAM_TRACE") && !battle.mission.run.actor_cut) {
+                    const float dx = eye[0]-px, dy = eye[1]-py, dz = eye[2]-pz;
+                    SDL_Log("cam trace %u %u %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f",
+                            battle.mission.run.tick, ticks, (double)px, (double)py, (double)pz,
+                            (double)cyaw, (double)th, (double)eb, (double)eu,
+                            (double)dx, (double)dy, (double)dz,
+                            (double)(look[0]-px), (double)(look[1]-py), (double)(look[2]-pz),
+                            (double)sqrtf(dx*dx+dz*dz), (double)(-fx*dx-fz*dz), (double)dt);
+                }
                 /* Testing aid: ACR_CAM_AT="x,y,z" holds the eye still there (engine
                  * world, y up) and turns it to the AC, to watch what it leaves behind. */
                 const char *ca_ = SDL_getenv("ACR_CAM_AT");
@@ -8322,9 +8360,9 @@ int main(int argc, char **argv) {
                                             for (int ki_ = 0; ki_ < 6; ++ki_) {
                                                 float e_[3], l_[3], f_[3];
                                                 fight_intro_camera(&sc_, (float)ki_ * 990.0f, e_, l_, f_);
-                                                score_ += (intro_clear(cs_, e_, l_) >= 1024) + 2 * (intro_clear(cs_, e_, oc_) >= 1024) +
-                                                          2 * (intro_clear(cs_, e_, fc_) >= 1024);
-                                                if (ki_ && intro_clear(cs_, was_, e_) < 1024) score_ -= 3;
+                                                score_ += (cam_clear(cs_, e_, l_) >= 1024) + 2 * (cam_clear(cs_, e_, oc_) >= 1024) +
+                                                          2 * (cam_clear(cs_, e_, fc_) >= 1024);
+                                                if (ki_ && cam_clear(cs_, was_, e_) < 1024) score_ -= 3;
                                                 if (open_ && intro_covered(cs_, e_)) score_ -= 6;   /* under a deck the ACs aren't under */
                                                 for (int c = 0; c < 3; ++c) was_[c] = e_[c];
                                             }
@@ -8343,7 +8381,7 @@ int main(int argc, char **argv) {
                                         for (int ki_ = 0; ki_ < 3; ++ki_) {
                                             float e_[3], l_[3], f_[3];
                                             fight_intro_camera(&sc_, FIGHT_INTRO_SHOT_WIDE + (float)ki_ * 990.0f, e_, l_, f_);
-                                            score_ += 2 * (intro_clear(cs_, e_, oc_) >= 1024) + (intro_clear(cs_, e_, l_) >= 1024);
+                                            score_ += 2 * (cam_clear(cs_, e_, oc_) >= 1024) + (cam_clear(cs_, e_, l_) >= 1024);
                                             if (open_ && intro_covered(cs_, e_)) score_ -= 6;
                                         }
                                         if (score_ > best_) { best_ = score_; pick_[iv_].wide_ang = sc_.wide_ang; pick_[iv_].wide_h = sc_.wide_h; }
@@ -8380,6 +8418,22 @@ int main(int argc, char **argv) {
                     } else g_intro_had[iv_] = 0;
                 }
             }
+            const int opening_view = !round_over && (opening_camera(&battle,film_a,eye,look) ||
+                                      finale_camera(&battle,film_a,eye,look));
+            film_view = !round_over && (opening_view ||
+                         actor_camera(&battle,film_a,eye,look) || meteor_camera(&battle,film_a,eye,look));
+            if (!round_over && (marine_camera(&battle,eye,look) || convoy_camera(&battle,eye,look) ||
+                                tollkeeper_camera(&battle,eye,look) || film_view)) {
+                /* Opening shots deliberately look through the tank or at
+                 * the floor. Protect the eye without pulling it to the aim. */
+                if (g_stage_on && opening_view) cam_push_out(&g_stage.collision,eye,60,100);
+                else if (g_stage_on) {
+                    float from[3];
+                    insertion_clip_origin(&battle,look,from);
+                    cam_clip(&g_stage.collision,from,eye);
+                }
+                for (int c=0;c<3;++c) sky_eye[c]=eye[c];
+            }
             const float fwd[3] = { look[0] - eye[0], look[1] - eye[1], look[2] - eye[2] };
             const float up[3] = { 0, 1, 0 };
             acr_mat_look(viewm, eye, fwd, up);
@@ -8402,17 +8456,11 @@ int main(int argc, char **argv) {
                 demo_units_load(g_import_dir, g_stage_id, &g_units);
                 ui_transition_busy(SDL_GetTicks());
             }
-            demo_units_draw(&g_units, battle.units ? &battle : NULL, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
+            const float unit_tick = battle.mission.run.actor_cut ? (float)battle.mission.run.actor_tick + film_a :
+                                    (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS;
+            demo_units_draw(&g_units, battle.units ? &battle : NULL, unit_tick, &g_light);
             if (battle.units) demo_units_draw_added(&battle, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
-            {   /* a mission's "fall" (m4's meteorite coming down): its extra model on its line */
-                float fp_[3], fd_[3];
-                int slot_;
-                if (acr_gen1_mspec_fall(&battle, a, fp_, &slot_, fd_)) {
-                    const float ep_[3] = { (float)ACR_GX(fp_[0]), -fp_[1], fp_[2] },
-                                ed_[3] = { (float)ACR_GX(fd_[0]), -fd_[1], fd_[2] };
-                    demo_units_draw_extra(&g_units, slot_, ep_, ed_, (float)SDL_GetTicks() / 400.0f);
-                }
-            }
+            demo_units_draw_film(&g_units, &battle, film_a);
         }
         if (g_stage_on) draw_pickups(&battle);
         if (g_stage_on) draw_keys(&battle);
@@ -8524,7 +8572,11 @@ int main(int argc, char **argv) {
             const int s_ = f1_->current < f1_->weapons ? f1_->weapon[f1_->current].slot : -1;
             gen2_ac_back_ready(g_gen2, s_ == SLOT_BACK_L ? 1 : s_ == SLOT_BACK_R ? 2 : 0);
         }
-        draw_ac(cam_, &ac, px, py, pz, yaw, crouch);
+        float staged[3];
+        if (film_view && cam_==0 && g_stage_on && intruders_player(&battle,g_stage.record1,staged))
+            draw_ac(cam_, &ac, staged[0], staged[1], staged[2], 3.14159265f, crouch);
+        else
+            draw_ac(cam_, &ac, px, py, pz, yaw, crouch);
         const float tx = (tprev.sx + (T->sx - tprev.sx) * a) / 64.0f, ty = -(tprev.sy + (T->sy - tprev.sy) * a) / 64.0f,
                     tz = (tprev.sz + (T->sz - tprev.sz) * a) / 64.0f;
         /* Every other AC still standing, between the last two steps. */
@@ -8563,6 +8615,8 @@ int main(int argc, char **argv) {
         fx_set_boost_dust(g_settings.boost_dust);                                                /* GRAPHICS > BOOST DUST */
         fx_set_damage_smoke(g_settings.damage_smoke);                                            /* GRAPHICS > DAMAGE SMOKE */
         fx_set_water_splashes(g_settings.splashes);                                              /* GRAPHICS > WATER SPLASHES */
+        if (film_view && g_settings.splashes && battle.mission.run.actor_cut && g_stage_id == 4)
+            demo_units_draw_spray(&g_units, &battle, cam_fwd);
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
         if (g_settings.heat_haze) {   /* GRAPHICS > HEAT HAZE: last in the 3D, so the HUD is never bent */
             acr_haze hz[ACR_HAZE_MAX];
@@ -8576,7 +8630,7 @@ int main(int argc, char **argv) {
         /* The intro (fight_intro.h): no HUD during its shots; READY fades it in. */
         const int intro_now_ = !round_over && live_ms < 0;
         const float intro_t_ = (float)live_ms + (!g_paused ? a * (float)battle.step_ms : 0.0f);
-        if (intro_now_) acr_hud_fade(0.0f);
+        if (intro_now_ || film_view) acr_hud_fade(0.0f);
         else if (g_intro_had[view & 1]) acr_hud_fade(fight_intro_ease(intro_t_ / (float)ACR_GEN1_READY_MS));
         const float rc_y = two_players ? 130.0f : g_vh - 80.0f;   /* right-hand column of the test readouts */
         const acr_gen1_stats *st = &ac_data[view].def.stats;
@@ -9138,7 +9192,7 @@ int main(int argc, char **argv) {
                 }
                 g_hub_open_next = 0;
                 if (shown_mode != -1 && card_ >= 0 && !(g_hubs2 && !card_))   /* the card both ways between the hub and a fight */
-                    ui_transition_start(card_, tnow);   /* every loading card stops the music (owner, 2026-11-30) */
+                    ui_transition_start(card_, tnow, gui.nest_enabled && !gui.rogue);   /* every loading card stops the music (owner, 2026-11-30) */
                 shown_mode = screen_;   /* (two hubs: no fade between menu pages, it would cover both players) */
             }
             #undef shown_mode
@@ -9278,7 +9332,11 @@ int main(int argc, char **argv) {
                 const float ft_ = (float)(battle.mission.run.tick - g_mfade.at) / (float)g_mfade.ticks;
                 const float fa_ = ft_ >= 1.0f ? (g_mfade.in ? 0.0f : 1.0f) : g_mfade.in ? 1.0f - ft_ : ft_;
                 if (fa_ <= 0.0f && g_mfade.in) g_mfade.on = 0;
-                else {
+                else if (g_mfade.white && battle.mission.run.fall.meteor) {
+                    const uint8_t light = acr_gen1_meteor_flash(battle.mission.run.tick - g_mfade.at, g_mfade.in);
+                    const float w = acr_render_hud(0, 0, tpw, tph);
+                    acr_hud_sprite(0,1,1, 0,0,1,1, 0,0,w,480, light,light,light,255,ACR_HUD_ADD);
+                } else {
                     const uint8_t fc_ = g_mfade.white ? 255 : 0;
                     acr_hud_rect(0, 0, acr_render_hud(0, 0, tpw, tph), 480, fc_, fc_, fc_, (uint8_t)(fa_ * 255.0f), 1);
                 }
@@ -9296,7 +9354,20 @@ int main(int argc, char **argv) {
         const char *shot = SDL_getenv("ACR_SHOT");
         int spw = 0, sph = 0;
         SDL_GetWindowSizeInPixels(g_frame_window, &spw, &sph);
-        if (shot && (SDL_GetTicksNS() - start_ns) / 1000000 >= (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_MS") ? SDL_getenv("ACR_SHOT_MS") : "2000")) {
+        /* ACR_SHOT_TICKS=150,396,410 captures the first rendered frame at
+         * or after each mission tick. Record the actual tick if frames skip. */
+        static const char *shot_ticks;
+        if (shot && !shot_ticks) shot_ticks = SDL_getenv("ACR_SHOT_TICKS");
+        const int actor_shot = shot_ticks && SDL_getenv("ACR_SHOT_ACTOR");
+        const unsigned shown_tick = actor_shot ? battle.mission.run.actor_tick :
+                                    battle.mission.run.tick ? battle.mission.run.tick - 1 : 0;
+        const int due = shot && (shot_ticks
+            ? battle.mission.run.on && battle.mission.run.tick && (!actor_shot || battle.mission.run.actor_cut || battle.mission.run.actor_tick) &&
+              shown_tick >= (unsigned)SDL_atoi(shot_ticks)
+            : (SDL_GetTicksNS() - start_ns) / 1000000 >= (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_MS") ? SDL_getenv("ACR_SHOT_MS") : "2000"));
+        const int capture_hold = due && actor_shot && battle.mission.run.actor_cut && !g_paused;
+        if (capture_hold) sfx_actor_capture(1);
+        if (due) {
             SDL_Surface *img = SDL_CreateSurface(spw, sph, SDL_PIXELFORMAT_RGBA32);
             uint8_t *buf = img ? malloc((size_t)spw * (size_t)sph * 4) : NULL;
             if (buf) {
@@ -9309,15 +9380,25 @@ int main(int argc, char **argv) {
                 static int seq_i;
                 const int seq_n = SDL_getenv("ACR_SHOT_SEQ") ? SDL_atoi(SDL_getenv("ACR_SHOT_SEQ")) : 0;
                 char seq_path[1024];
-                if (seq_n > 0) SDL_snprintf(seq_path, sizeof seq_path, shot, seq_i);
-                SDL_SaveBMP(img, seq_n > 0 ? seq_path : shot);
-                if (seq_n > 0 && ++seq_i < seq_n) running = 2;
+                if (shot_ticks) {
+                    const unsigned wanted = (unsigned)SDL_atoi(shot_ticks);
+                    SDL_snprintf(seq_path, sizeof seq_path, "%s-%04u.bmp", shot, wanted);
+                    const int saved = SDL_SaveBMP(img, seq_path);
+                    SDL_Log("mission shot %u at tick %u (%s)", wanted, shown_tick, saved ? "saved" : SDL_GetError());
+                    shot_ticks = SDL_strchr(shot_ticks, ',');
+                    if (shot_ticks && *++shot_ticks) running = 2;
+                } else {
+                    if (seq_n > 0) SDL_snprintf(seq_path, sizeof seq_path, shot, seq_i);
+                    SDL_SaveBMP(img, seq_n > 0 ? seq_path : shot);
+                    if (seq_n > 0 && ++seq_i < seq_n) running = 2;
+                }
             }
             free(buf);
             if (img) SDL_DestroySurface(img);
             if (running == 2) running = 1; else running = 0;
         }
         SDL_GL_SwapWindow(g_frame_window);
+        if (capture_hold) sfx_actor_capture(0);
         if (g_frame_window != window) SDL_GL_MakeCurrent(window, gl);   /* (player 2's solo fight on their screen) */
         frame_pace(window);   /* FRAME RATE (and the ACR_FPS testing aid) */
     }

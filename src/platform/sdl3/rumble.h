@@ -1,7 +1,7 @@
 /* Controller vibration (SYSTEM > SETTINGS > SOUND > VIBRATION, 0..10, 7 as
  * standard): a controller shakes when its player's AC takes damage, harder
  * for bigger hits, and a long shake when the AC goes down. Presentation
- * only: it reads AP after the fight steps and never changes the fight.
+ * only. Hit and film pulses never change the fight.
  * No OS calls here (tests/test_rumble.c); main.c hands the result to
  * SDL_RumbleGamepad. */
 #ifndef RUMBLE_H
@@ -17,5 +17,8 @@ typedef struct rumble_out {
 /* The shake for one AC whose AP went from prev_ap to ap (full AP ap_max) at
  * strength level 0..10 (0 off). No loss (or a new fight's higher AP): none. */
 rumble_out rumble_for_hit(int32_t prev_ap, int32_t ap, int32_t ap_max, int level);
+
+/* One pad command per original film tick. Zero contact means no impact. */
+rumble_out rumble_for_meteor(uint32_t contact, uint32_t tick, int level);
 
 #endif

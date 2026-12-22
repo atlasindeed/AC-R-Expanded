@@ -1,12 +1,17 @@
 /* Mission units on a mission map. Formats: tools/acr_import/acr_units_moa.h;
  * notes: docs/research/gen1-stages.md, "Mission units". */
 #include "demo_units.h"
+#include "acr_units_moa.h"
+#include "acr_stages_moa.h"
+#include "actor_feet.h"
 #include "acr_gen1_stage.h"
+#include "acr_gen1_film.h"
 #include "acr_gen1_eac.h"
 #include "acr_gen1_custom.h"
 #include "acr_gen1_roster.h"
 #include "demo_data.h"
 #include "demo_model.h"
+#include "carrier_scene.h"
 #include "acr_gen1_pose.h"
 
 #include <SDL3/SDL.h>
@@ -147,51 +152,175 @@ static void load_extra(const char *import_dir, int map, demo_units *u) {
     }
 }
 
-int demo_units_draw_extra(const demo_units *u, int slot, const float pos[3], const float dir[3], float spin) {
-    static acr_vtx out[3 * 1024];
-    const acr_mesh *m = &u->extra;
-    if (!m->tri_count || !m->area) return 0;
-    /* Axes: f along dir, r and up across it; the model spins about f. */
-    float up0[3] = { 0, 1, 0 };
-    if (fabsf(dir[1]) > 0.9f) { up0[0] = 1; up0[1] = 0; }
-    float r[3] = { up0[1] * dir[2] - up0[2] * dir[1], up0[2] * dir[0] - up0[0] * dir[2], up0[0] * dir[1] - up0[1] * dir[0] };
-    float rl = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
-    if (rl < 1e-4f) return 0;
-    for (int k = 0; k < 3; ++k) r[k] /= rl;
-    const float up[3] = { dir[1] * r[2] - dir[2] * r[1], dir[2] * r[0] - dir[0] * r[2], dir[0] * r[1] - dir[1] * r[0] };
-    const float c = cosf(spin), sn = sinf(spin);
-    int any = 0;
-    for (int mi = 0; mi < u->extra_mtl.count || (mi == 0 && !u->extra_mtl.count); ++mi) {
-        int n = 0;
-        for (int t = 0; t < m->tri_count && n < 1024; ++t) {
-            if (m->area[t] != slot - 72 || m->material[t] != mi) continue;
-            const acr_material *mt = mi < u->extra_mtl.count ? &u->extra_mtl.m[mi] : NULL;
-            const int textured = mt && mt->textured && u->extra_tex[mi];
-            for (int j = 0; j < 3; ++j) {
-                const acr_mesh_vertex *v = &m->v[t * 3 + j];
-                /* model x / y across, z along (spun about z) */
-                const float a = v->p[0] * c - v->p[1] * sn, b = v->p[0] * sn + v->p[1] * c, z = v->p[2];
-                acr_vtx *o = &out[n * 3 + j];
-                o->x = pos[0] + r[0] * a + up[0] * b + dir[0] * z;
-                o->y = pos[1] + r[1] * a + up[1] * b + dir[1] * z;
-                o->z = pos[2] + r[2] * a + up[2] * b + dir[2] * z;
-                o->r = textured ? 128 : mt ? mt->r : 160;
-                o->g = textured ? 128 : mt ? mt->g : 160;
-                o->b = textured ? 128 : mt ? mt->b : 160;
-                o->a = 255;
-                o->u = v->uv[0];
-                o->v = 1.0f - v->uv[1];
-            }
-            ++n;
-        }
-        if (n) {
-            acr_render_mesh(out, n * 3, mi < u->extra_mtl.count && u->extra_mtl.m[mi].textured ? u->extra_tex[mi] : 0,
-                            ACR_MESH_PS1_TEXEL);
-            any = 1;
-        }
-        if (!u->extra_mtl.count) break;
+/* Group all instances of an effect by material. Long trails can cross
+ * a batch boundary. Transparent parts go after the opaque body. */
+typedef struct film_basis { float at[3], x[3], y[3], z[3]; } film_basis;
+
+static int film_axes(const acr_gen1_film_model *p, film_basis *m) {
+    float f[3] = { ACR_GX(p->forward[0]), -p->forward[1], p->forward[2] };
+    float len = sqrtf(f[0]*f[0] + f[1]*f[1] + f[2]*f[2]);
+    if (len < 0.0001f) return 0;
+    for (int k = 0; k < 3; ++k) f[k] /= len;
+    float r[3] = { f[2], 0, -f[0] };
+    if (fabsf(f[1]) > 0.9f) { r[0] = 0; r[1] = -f[2]; r[2] = f[1]; }
+    len = sqrtf(r[0]*r[0] + r[1]*r[1] + r[2]*r[2]);
+    for (int k = 0; k < 3; ++k) r[k] /= len;
+    const float up[3] = { f[1]*r[2] - f[2]*r[1], f[2]*r[0] - f[0]*r[2], f[0]*r[1] - f[1]*r[0] };
+    const float c = cosf(p->roll), s = sinf(p->roll);
+    m->at[0] = ACR_GX(p->pos[0]);
+    m->at[1] = -p->pos[1];
+    m->at[2] = p->pos[2];
+    for (int k = 0; k < 3; ++k) {
+        m->x[k] = (r[k]*c + up[k]*s) * p->scale[0];
+        m->y[k] = (up[k]*c - r[k]*s) * p->scale[1];
+        m->z[k] = f[k] * p->scale[2];
     }
-    return any;
+    return 1;
+}
+
+void demo_units_draw_film(const demo_units *u, const acr_gen1_battle *b, float fraction) {
+    const acr_mesh *m = &u->extra;
+    if (!m->tri_count || !m->area || !b->mission.run.on) return;
+    acr_gen1_film_model models[ACR_GEN1_FILM_MODELS];
+    film_basis axes[ACR_GEN1_FILM_MODELS];
+    const int count = acr_gen1_film_models(b, fraction, models, ACR_GEN1_FILM_MODELS);
+    if (!count) return;
+    for (int i = 0; i < count; ++i)
+        if (!film_axes(&models[i], &axes[i])) models[i].slot = 0;
+    static acr_vtx batch[3 * 1024];
+    for (int pass = 0; pass < 3; ++pass) {
+        const int mode = pass == 0 ? 0 : pass == 1 ? ACR_MESH_SEMI : ACR_MESH_ADD;
+        for (int mi = 0; mi < u->extra_mtl.count; ++mi) {
+            const acr_material *mt = &u->extra_mtl.m[mi];
+            if (!!mt->semi != (pass != 0)) continue;
+            const uint32_t texture = mt->textured ? u->extra_tex[mi] : 0;
+            if (mt->textured && !texture) continue;
+            int n = 0;
+            for (int i = 0; i < count; ++i) {
+                const acr_gen1_film_model *p = &models[i];
+                /* Tpage 85 is the half-blended outer shell. Pages 25
+                 * and E5 add light, with a quarter gain on E5. */
+                const int add = u->map == 3 || (u->map == 4 && (p->slot == 73 || p->slot == 75));
+                if (p->slot < 72 || (pass && (pass == 2) != add)) continue;
+                const film_basis *a = &axes[i];
+                for (int t = 0; t < m->tri_count; ++t) {
+                    if (m->area[t] != p->slot - 72 || m->material[t] != mi) continue;
+                    for (int j = 0; j < 3; ++j) {
+                        const acr_mesh_vertex *v = &m->v[3*t + j];
+                        acr_vtx *o = &batch[n++];
+                        const float x = v->p[0], y = v->p[1], z = v->p[2];
+                        o->x = a->at[0] + a->x[0]*x + a->y[0]*y + a->z[0]*z;
+                        o->y = a->at[1] + a->x[1]*x + a->y[1]*y + a->z[1]*z;
+                        o->z = a->at[2] + a->x[2]*x + a->y[2]*y + a->z[2]*z;
+                        o->r = texture ? p->rgb[0] : mt->r;
+                        o->g = texture ? p->rgb[1] : mt->g;
+                        o->b = texture ? p->rgb[2] : mt->b;
+                        o->a = pass == 1 ? 128 : p->opacity;
+                        o->u = v->uv[0];
+                        o->v = 1 - v->uv[1];
+                    }
+                    if (n == 3 * 1024) {
+                        acr_render_mesh(batch, n, texture, ACR_MESH_PS1_TEXEL | mode);
+                        n = 0;
+                    }
+                }
+            }
+            if (n) acr_render_mesh(batch, n, texture, ACR_MESH_PS1_TEXEL | mode);
+        }
+    }
+}
+
+/* Map 04 film 1 holds pose 48 for the entire shot. Resolve its two
+ * authored markers once using the same matrices as draw_object. */
+static int spray_offsets(demo_units *u, const demo_unit_model *m, const uint8_t *data, size_t size) {
+    if (m->anims.anim[48].frames != 1) return 0;
+    acr_pose pose;
+    float mat[ACR_SKEL_MAX_NODES][12];
+    acr_pose_play(&m->skel, &m->anims, 48, 0, &pose);
+    acr_pose_matrices(&m->skel, &pose, mat);
+    for (int k = 0; k < 2; ++k) {
+        const int id = k ? 16 : 13, piece = k ? 6 : 9;
+        int i = 0;
+        while (i < m->skel.count && m->skel.node[i].id != id) ++i;
+        if (i == m->skel.count || piece >= m->pieces || !m->piece[piece].tri_count) return 0;
+        const acr_skel_node *node = &m->skel.node[i];
+        int16_t p[3];
+        if (node->draw_kind != ACR_PART_UNIT || node->draw_piece != piece ||
+            !acr_moa_unit_marker(data, size, 2, piece, p)) return 0;
+        /* OBJ vertices include the bind translation and flip Y and Z. */
+        const float x = p[0]+node->pos[0], y = -p[1]-node->pos[1], z = -p[2]-node->pos[2];
+        const float *a = mat[i];
+        u->spray_offset[k][0] = -(a[0]*x+a[1]*y+a[2]*z+a[3])*0.25f;
+        u->spray_offset[k][1] = (a[8]*x+a[9]*y+a[10]*z+a[11])*0.25f;
+    }
+    return 1;
+}
+
+/* Sprite 40 belongs to stage RTIM 004, outside the shared effects sheet. */
+static void load_spray(const char *root, demo_units *u) {
+    int model = -1;
+    for (int i = 0; i < u->objects; ++i)
+        if (u->object[i].record == 4 && u->object[i].handler == 2) model = u->object[i].model;
+    if (model < 0 || strcmp(u->model[model].id, "U13")) return;
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/unpacked/GG/COM/FDAT/024.bin",root);
+    size_t size = 0;
+    uint8_t *data = SDL_LoadFile(path, &size);
+    if (!data) return;
+    const int ready = spray_offsets(u, &u->model[model], data, size);
+    SDL_free(data);
+    if (!ready) return;
+    SDL_snprintf(path, sizeof path, "%s/unpacked",root);
+    acr_moa_vram *v = acr_moa_vram_load(path,4);
+    if (!v) return;
+    uint8_t rgba[128][64][4];
+    int lit = 0;
+    for (unsigned y = 0; y < 128; ++y)
+        for (unsigned x = 0; x < 64; ++x) {
+            const unsigned pixel = acr_moa_vram_texel(v,0x38,0x7b50,x,y+128);
+            for (int j = 0; j < 3; ++j) rgba[y][x][j] = ((pixel >> (5*j)) & 31) * 255 / 31;
+            rgba[y][x][3] = pixel ? 255 : 0;
+            lit |= pixel & 0x7fff;
+        }
+    acr_moa_vram_free(v);
+    if (lit) u->spray_tex = acr_render_texture(&rgba[0][0][0],64,128,1);
+}
+
+/* Film 1, command 0F. The wet branch pins both markers to the
+ * surface. Age in legacy passes, regardless of display or combat Hz. */
+void demo_units_draw_spray(const demo_units *u, const acr_gen1_battle *b, const float fwd[3]) {
+    const acr_gen1_unit *actor;
+    const acr_gen1_actor_shot *shot = acr_gen1_film_actor(b, &actor);
+    if (!u->spray_tex || u->map != 4 || !actor_spray_enabled(b,shot)) return;
+    const float len = sqrtf(fwd[0]*fwd[0] + fwd[2]*fwd[2]);
+    if (len < 0.001f) return;
+    const float yaw = (float)(actor->yaw & 4095) * (6.2831853f/4096.0f);
+    const float sn = sinf(yaw), cs = cosf(yaw);
+    const unsigned tick = b->mission.run.actor_tick;
+    acr_vtx vertices[ACTOR_SPRAY_TICKS * 12];
+    int count = 0;
+    for (unsigned age = 0; age < ACTOR_SPRAY_TICKS && age <= tick; ++age) {
+        float origin[3];
+        if (!actor_spray_origin(b, actor, tick-age, origin)) continue;
+        for (unsigned k = 0; k < 2; ++k) {
+            int w, h;
+            if (!actor_spray_size(tick-age, k, age, &w, &h)) continue;
+            const float *off = u->spray_offset[k];
+            const float x = origin[0] + off[0]*cs + off[1]*sn;
+            const float z = origin[2] - off[0]*sn + off[1]*cs;
+            /* Upright card, bottom edge at the surface. The stage page
+             * has a transparent upper half. */
+            static const unsigned corners[6] = {0,1,2,0,2,3};
+            for (int i = 0; i < 6; ++i) {
+                const unsigned corner = corners[i];
+                const int right = corner == 1 || corner == 2, bottom = corner >= 2;
+                const float across = (right ? -0.5f : 0.5f) * w * 0.25f / len;
+                vertices[count++] = (acr_vtx){x + across*fwd[2], origin[1] + (bottom ? 0 : h * 0.25f),
+                    z - across*fwd[0], 64,64,64,(uint8_t)(150 - 16 * age), (float)right,(float)bottom};
+            }
+        }
+    }
+    if (count) acr_render_mesh(vertices,count,u->spray_tex,ACR_MESH_ADD | ACR_MESH_PS1_TEXEL);
 }
 
 int demo_units_load(const char *import_dir, int map, demo_units *u) {
@@ -274,6 +403,7 @@ int demo_units_load(const char *import_dir, int map, demo_units *u) {
         p = *e ? e + 1 : e;
     }
     SDL_free(text);
+    if (map == 4) load_spray(import_dir, u);
     SDL_Log("mission map %02d: %d objects, %d drawn with %d units", map, u->objects, u->drawn, u->models);
     return u->drawn;
 }
@@ -316,23 +446,32 @@ static int state_anim(const demo_unit_model *m, const acr_gen1_unit *un) {
     return a < ACR_ANIM_MAX && m->anims.anim[a].frames ? a : 0;
 }
 
-static void draw_object(const demo_unit_model *m, const demo_unit_object *o, const acr_gen1_unit *un, float tick,
+static void draw_object(const acr_gen1_battle *b, const demo_unit_model *m, const demo_unit_object *o, const acr_gen1_unit *un, float tick,
                         const acr_lighting *light) {
     acr_pose pose;
-    const int an = state_anim(m, un);
+    int an = state_anim(m, un);
     /* walking by its motion set: the frame the battle is on, so the feet
      * match the ground it covers */
-    const float at_tick = un && (un->motion || un->brain == ACR_GEN1_BRAIN_EAC || un->brain == ACR_GEN1_BRAIN_OURS) &&
+    float at_tick = un && (un->motion || un->brain == ACR_GEN1_BRAIN_EAC || un->brain == ACR_GEN1_BRAIN_OURS) &&
                                   un->anim == an && an
                               ? loop_tick(&m->anims, an, (float)un->anim_frame + (tick - floorf(tick)))
                               : loop_tick(&m->anims, an, tick);
-    acr_pose_play_smooth(&m->skel, &m->anims, an, at_tick, 1, &pose);
+    const int carrier = carrier_pose(b, un, &m->anims, &an, &at_tick);
+    const acr_gen1_unit *actor;
+    const acr_gen1_actor_shot *shot = acr_gen1_film_actor(b,&actor);
+    const int held = shot && actor==un && shot->animation < ACR_ANIM_MAX &&
+                     m->anims.anim[shot->animation].frames;
+    if (held) {
+        an = shot->animation;
+        at_tick = loop_tick(&m->anims,an,tick);
+    }
+    acr_pose_play_smooth(&m->skel, &m->anims, an, at_tick, !carrier && !held, &pose);
     /* Our enemy AI (and enemy-AC bodies) switch walks as they think: the
      * new one started from its first frame in one step, so a walking AC
      * body snapped from one stride to another (owner, 2026-12-10: "AC body
      * MT's have a weird twitch move they do from time to time"). The
      * last pose drawn eases into the new walk over UNIT_BLEND_MS. Ours. */
-    if (un && (un->brain == ACR_GEN1_BRAIN_OURS || un->brain == ACR_GEN1_BRAIN_EAC)) {
+    if (!held && un && (un->brain == ACR_GEN1_BRAIN_OURS || un->brain == ACR_GEN1_BRAIN_EAC)) {
         enum { UNIT_BLEND_MS = 240, BLEND_SLOTS = ACR_GEN1_MAX_UNITS };
         static struct { const acr_gen1_unit *u; int an; Uint64 since; acr_pose last, from; } bl[BLEND_SLOTS];
         const size_t slot = ((uintptr_t)un / sizeof *un) % BLEND_SLOTS;
@@ -351,6 +490,14 @@ static void draw_object(const demo_unit_model *m, const demo_unit_object *o, con
         at.pos[0] = (float)un->x / 64.0f;
         at.pos[1] = -(float)un->y / 64.0f;
         at.pos[2] = (float)un->z / 64.0f;
+        if (shot && actor==un) {
+            float xyz[3];
+            if (acr_gen1_film_actor_position(b,tick-b->mission.run.actor_tick,xyz)) {
+                at.pos[0] = ACR_GX(xyz[0]);
+                at.pos[1] = -xyz[1];
+                at.pos[2] = xyz[2];
+            }
+        }
         /* Fixed guns turn as a whole (ACG1PLUS enemy-units.md 8a: "the
          * whole unit turns", turret-burst / turret-single / cannon-20000):
          * the battle keeps their aim in gun_yaw, so draw them facing it.
@@ -364,10 +511,13 @@ static void draw_object(const demo_unit_model *m, const demo_unit_object *o, con
     float mat[ACR_SKEL_MAX_NODES][12];
     acr_pose_matrices(&m->skel, &pose, mat);
     const float s = sinf(o->yaw), c = cosf(o->yaw);
+    actor_feet feet = {0};
+    const int inspect = held && actor_feet_begin(&feet, b, un, SDL_getenv("ACR_ACTOR_FEET"), m->pieces);
     int n = 0;
     for (int i = 0; i < m->skel.count; ++i) {
         const acr_skel_node *node = &m->skel.node[i];
         if (node->draw_kind != ACR_PART_UNIT || node->draw_piece >= m->pieces) continue;
+        const int first = n;
         const acr_mesh *mesh = &m->piece[node->draw_piece];
         const float *M = mat[i];
         for (int t = 0; t < mesh->tri_count && n < MAX_UNIT_TRIS; ++t) {
@@ -402,6 +552,21 @@ static void draw_object(const demo_unit_model *m, const demo_unit_object *o, con
             }
             ++n;
         }
+        if (inspect && n > first) {
+            const acr_vtx *v = &g_out[3 * first];
+            const int count = 3 * (n - first);
+            if (feet.trace) {
+                actor_bounds box = {0};
+                actor_measure(&box, v, count);
+                SDL_Log("actor tick %u piece %d bottom relative %.2f %.2f %.2f",
+                        (unsigned)b->mission.run.actor_tick, (int)node->draw_piece,
+                        (double)((box.lo[0]+box.hi[0])*0.5f-o->pos[0]), (double)(box.lo[1]-o->pos[1]),
+                        (double)((box.lo[2]+box.hi[2])*0.5f-o->pos[2]));
+            } else {
+                for (int k = 0; k < 2; ++k)
+                    if (node->draw_piece == feet.piece[k]) actor_measure(&feet.foot[k], v, count);
+            }
+        }
     }
     /* A batch per material: solid ones first, then the see-through ones. */
     for (int semi = 0; semi < 2; ++semi)
@@ -414,6 +579,11 @@ static void draw_object(const demo_unit_model *m, const demo_unit_object *o, con
                 acr_render_mesh(g_batch, count * 3, m->mtl.m[mi].textured ? m->texture[mi] : 0,
                                 ACR_MESH_PS1_TEXEL | (semi ? ACR_MESH_SEMI : 0));
         }
+    if (inspect && !feet.trace) {
+        acr_vtx pair[ACTOR_FEET_VERTICES];
+        const int count = actor_feet_mesh(&feet, pair);
+        if (count) acr_render_mesh(pair, count, 0, ACR_MESH_ADD);
+    }
 }
 
 void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, const acr_lighting *light) {
@@ -424,7 +594,7 @@ void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, 
         /* destroyed: the explosion takes its place; waiting for the script:
          * drawn only if already made (map 6's big MT under the sea, climbing) */
         if (un && (un->down || (!un->active && un->wait != ACR_GEN1_WAIT_SHOWN))) continue;
-        draw_object(&u->model[o->model], o, un, tick, light);
+        draw_object(b, &u->model[o->model], o, un, tick, light);
     }
 }
 
@@ -675,8 +845,9 @@ static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
             SDL_Log("mission %02d: its spec didn't read (%s); the map's own rules play", map, err);
             return NULL;
         }
-        /* Recovered MoA outlines are the normal campaign path. Explicit full-only
-         * mode preserves the old upstream comparison path. */
+        /* Keep the pre-M91BA comparison set selectable after hook review. */
+        if (how && !SDL_strcmp(how, "original13") &&
+            (map == 3 || map == 5 || map == 6 || map == 7 || map == 13 || map == 16 || map == 19)) return NULL;
         if (!g_spec.full && how && !SDL_strcmp(how, "full")) return NULL;
     }
     char path[1100];

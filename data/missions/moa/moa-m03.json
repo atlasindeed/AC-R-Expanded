@@ -3,10 +3,15 @@
  "game": "moa",
  "slot": 3,
  "name": "Destroy Cannon",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m03.json",
  "module": {
-  "every_tick": "0x800A5508"
+  "every_tick": "0x800A5508",
+  "init": "0x800A47AC",
+  "event": "0x800A47B4",
+  "results": "0x800A47A4",
+  "on_destroy": "0x800A47A4",
+  "map_setup": "0x800A47A4"
  },
  "player": {
   "start": {
@@ -169,6 +174,9 @@
       "to": "white",
       "ticks": 1
      }
+    },
+    {
+     "music": 20
     },
     {
      "cutscene": 0,
@@ -523,6 +531,7 @@
   {
    "n": 2,
    "ticks": 300,
+   "radio": [{"tick": 170, "line": 153}],
    "takes": [
     7
    ]
@@ -555,7 +564,8 @@
   "objectives": "code",
   "events": "code (missions.md)",
   "units": "code (survey) + data",
-  "player": "guess"
+  "player": "guess",
+  "hooks": "ACG1PLUS PR 74, moa-m03.json (US). Native timing and film substitutions documented in M91BA."
  },
  "scripted_records": [
   4,

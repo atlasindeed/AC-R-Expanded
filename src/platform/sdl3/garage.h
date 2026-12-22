@@ -78,6 +78,7 @@ typedef struct garage_ui {
     int xmb_col, xmb_row;
     float xmb_pos, xmb_rpos;
     int xmb_hold_ms;
+    int nest_enabled, nest_open, nest_ms;
     int arena_row;              /* GC_ARENA: -1 the whole list, else the hub entry (arena_open_at) */
     int specs_open;             /* ASSEMBLY: the AC box shows the part's specs instead (Y / Triangle) */
     int slot_run;               /* ASSEMBLY: the slot cursor without wrapping (slot = slot_run mod rows) */

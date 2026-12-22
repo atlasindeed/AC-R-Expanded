@@ -3,10 +3,15 @@
  "game": "moa",
  "slot": 7,
  "name": "Retrieve Secret Files",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m07.json",
  "module": {
-  "every_tick": "0x800A48A8"
+  "every_tick": "0x800A48A8",
+  "init": "0x800A474C",
+  "event": "0x800A47D0",
+  "results": "0x800A4744",
+  "on_destroy": "0x800A4744",
+  "map_setup": "0x800A4744"
  },
  "player": {
   "start": {
@@ -119,11 +124,13 @@
   {
    "id": "car_parked",
    "when": {
-    "ticks_after_control": 0
+    "ticks_after_load": 0
    },
    "do": [
     {
-     "note": "the car waits until the player stands in map section 39"
+     "freeze": [
+      5
+     ]
     }
    ],
    "once": true,
@@ -146,6 +153,11 @@
    "do": [
     {
      "message": 38
+    },
+    {
+     "thaw": [
+      5
+     ]
     },
     {
      "start_route": [
@@ -241,14 +253,17 @@
    },
    "do": [
     {
-     "note": "car stopped"
+     "freeze": [
+      5
+     ]
     },
     {
      "cutscene": 0,
      "code": "0x900"
     },
     {
-     "message": 158
+     "message": 158,
+     "box": 200
     },
     {
      "end": "failed",
@@ -303,13 +318,14 @@
   "next_mission": null
  },
  "unsure": [
-  "Flyover film and smoke at points 22/23 remain incomplete. Route velocity is normalized with native fixed-point rounding."
+  "Flyover film skipped. Effect 39 uses approximate smoke at points 22/23. Route velocity is normalized with native fixed-point rounding."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
+  "events": "ACG1PLUS slot 7 survey. Park until section 39, resume in place, stop on escape.",
   "units": "code (survey) + data",
-  "player": "guess"
+  "player": "guess",
+  "hooks": "ACG1PLUS PR 74, moa-m07.json (US). Native timing and film substitutions documented in M91BA."
  },
  "routes": [
   {

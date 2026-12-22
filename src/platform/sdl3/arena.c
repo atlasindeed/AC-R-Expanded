@@ -419,13 +419,31 @@ static int g_swapped;   /* split screen: A.s is player 2's ladder just now */
 static acr_gen1_arena g_other;
 static int g_other_set;
 
+#include "save_replace.h"
+
+static int checking_campaign;
+
+int arena_check_campaign(const char *root, int rate, arena_campaign_check check) {
+    if (!check || checking_campaign || g_swapped) return 1;
+    const acr_gen1_arena saved=A.s;
+    const acr_gen1_arena_world previous=A.w;
+    checking_campaign=1;
+    SDL_zero(A.s);
+    SDL_zero(A.w);
+    int result=check(root,rate,&A.s,&A.w);
+    A.w=previous;
+    A.s=saved;
+    checking_campaign=0;
+    return result;
+}
+
 static void save(void) {
-    if (g_swapped) return;   /* player 2's ladder goes in player 2's save only */
+    if (g_swapped || checking_campaign) return;
     static char text[32768];
     char path[1200];
     const size_t n = acr_gen1_arena_write(&A.s, text, sizeof text);
     file_path(path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) save_replace(path, text, n);
 }
 
 static void load(void) {

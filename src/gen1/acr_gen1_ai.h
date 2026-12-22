@@ -244,6 +244,7 @@ typedef enum acr_gen1_acquisition_policy {
 
 /* Automatic defense uses ordinary projectile evasion only in expert AC duels. */
 #define ACR_AI_DEFENSE_AUTO 6
+#define ACR_AI_DEFENSE_FUSE 7 /* M91O benchmark only, automatic defense plus timed shell forecast */
 
 typedef struct acr_gen1_ai {
     acr_gen1_ai_profile prof;

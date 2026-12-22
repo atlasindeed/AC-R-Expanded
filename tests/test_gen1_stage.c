@@ -10,6 +10,7 @@
 #include "acr_gen1_stage.h"
 #include "acr_gen1_navgraph.h"
 #include "acr_gen1_nav.h"
+#include "../src/platform/sdl3/chase_camera.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -54,7 +55,88 @@ static void gpoly(char *out, size_t n, const int32_t (*v)[3], const int idx[4], 
              idx[1] * 8 + cls, idx[2] * 8, idx[3] * 8);
 }
 
+/* The collision table owns nested allocations and optional spatial
+ * indices. A rejected reload must preserve them for later queries. */
+static void reject_reload(acr_gen1_stage *stage, const char *text) {
+    acr_gen1_stage before;
+    memcpy(&before, stage, sizeof before);
+    EXPECT(!acr_gen1_stage_parse_game(NULL, stage));
+    EXPECT(!acr_gen1_stage_parse_game(text, stage));
+    EXPECT(!acr_gen1_stage_parse_game("area invalid", stage));
+    EXPECT(!memcmp(&before, stage, sizeof before));
+}
+
+static void test_chase_clearance(void) {
+    acr_gen1_stage st = {0};
+    const float pivot[] = {0,186,0}, ideal[] = {-325,226,0};
+    float eye[] = {-325,226,0};
+    EXPECT(!cam_chase_clearance(&st,pivot,1,0,325,ideal,eye));
+    EXPECT(!memcmp(eye,ideal,sizeof eye));
+    /* Intentional steep aim already puts the eye closer. */
+    float steep[] = {-96,100,0};
+    EXPECT(!cam_chase_clearance(&st,pivot,1,0,96,steep,steep));
+    EXPECT(steep[0]==-96 && steep[1]==100);
+    /* The eased eye crossed the AC. Its proper destination is clear. */
+    eye[0] = -12;
+    EXPECT(cam_chase_clearance(&st,pivot,1,0,325,ideal,eye));
+    EXPECT(!memcmp(eye,ideal,sizeof eye));
+    /* A low barrier allows a higher view. */
+    quad(&st,-90,0,-500,-90,-250,-500,-90,-250,500,-90,0,500);
+    const float crowded[] = {-30,195,0};
+    memcpy(eye,crowded,sizeof eye);
+    EXPECT(cam_chase_clearance(&st,pivot,1,0,325,crowded,eye));
+    EXPECT(eye[0]<=-150 && eye[1]>250 && cam_clear(&st,pivot,eye)==1024);
+    /* A ceiling prevents that escape even if the normal points away. */
+    quad(&st,-500,-258,-500,500,-258,-500,500,-258,500,-500,-258,500);
+    memcpy(eye,crowded,sizeof eye);
+    EXPECT(!cam_chase_clearance(&st,pivot,1,0,325,crowded,eye));
+    EXPECT(!memcmp(eye,crowded,sizeof eye));
+    acr_gen1_stage_free(&st);
+}
+
+/* Recheck the same crater pose in both handedness modes, with the
+ * impact replacements in view. No script outcomes are involved. */
+static void test_crater_camera(const char *obj, const char *collision) {
+    const int saved = acr_gen1_world_mirror;
+    const int sections[] = {5,20,30,51,60,61,70,75};
+    const int32_t hidden[] = {0,30000,0};
+    for (int mirror=0; mirror<2; ++mirror) {
+        acr_gen1_world_mirror=mirror;
+        acr_gen1_stage st={0};
+        const int ok=acr_gen1_stage_parse(obj,&st) && acr_gen1_stage_parse_game(collision,&st);
+        EXPECT(ok && st.areas>=154);
+        if (ok && st.areas>=154) {
+            for (unsigned i=0;i<sizeof sections/sizeof *sections;++i)
+                acr_gen1_stage_place_area(&st,sections[i],hidden);
+            const float p[]={ACR_GX(-2830.28f),-196,-1033.77f};
+            const float fx=ACR_GX(0.997495f), fz=0.070737f;
+            float e[]={p[0]-fx*324.49f,p[1]+46.78f,p[2]-fz*324.49f};
+            float blocked[3];
+            memcpy(blocked, e, sizeof blocked);
+            cam_clip(&st, p, blocked);
+            const float old=(p[0]-blocked[0])*fx+(p[2]-blocked[2])*fz;
+            EXPECT(old<60);
+            cam_chase_destination(&st, p, fx, fz, 324.49f, e);
+            const float rear=(p[0]-e[0])*fx+(p[2]-e[2])*fz;
+            EXPECT(rear>=150 && cam_clear(&st,p,e)==1024);
+            float resting[3];
+            memcpy(resting, e, sizeof resting);
+            for (int frame=0; frame<120; ++frame) {
+                for (int c=0; c<3; ++c) resting[c]+=(e[c]-resting[c])*0.115f;
+                cam_clip_eased(&st, p, resting);
+                EXPECT(!cam_chase_clearance(&st, p, fx, fz, 324.49f, e, resting));
+            }
+            EXPECT(!memcmp(resting, e, sizeof resting));
+            printf("crater camera mirror %d: rear clearance %.1f to %.1f, sight line %d\n",
+                   mirror,(double)old,(double)rear,cam_clear(&st,p,e));
+        }
+        acr_gen1_stage_free(&st);
+    }
+    acr_gen1_world_mirror=saved;
+}
+
 int main(void) {
+    test_chase_clearance();
     /* These fixtures are in the old engine x (= -(game x)); the world mirror
      * fix (acr_gen1_stage.h) is checked on its own below / in test_gen1_stage. */
     acr_gen1_world_mirror = 0;
@@ -231,6 +313,9 @@ int main(void) {
         memset(&g, 0, sizeof g);
         EXPECT(acr_gen1_stage_parse_game(text, &g));
         EXPECT(g.areas == 1 && g.gmodels == 1 && g.gmodel[0].polys == 4);
+        EXPECT(!acr_gen1_stage_parse_game(text, NULL));
+        reject_reload(&g, text);
+        EXPECT(g.area[0].model == 0 && g.gmodel[0].polys == 4);
         /* Evolution: same original model translated well beyond the PS1 world
          * boundary. Test both mirror modes, translated floor, wall, navigation,
          * and moving area without changing the original stage's solver. */
@@ -241,6 +326,7 @@ int main(void) {
                      strchr(text, '\n') + 1);
             acr_gen1_stage w = {0};
             EXPECT(acr_gen1_stage_parse_game(wide, &w) && w.wide_world);
+            reject_reload(&w, text);
             EXPECT(w.areas == 1 && w.area[0].centre[0] == 100000 && w.area[0].centre[1] == 40000);
             for (int mirror = 0; mirror < 2; ++mirror) {
                 acr_gen1_world_mirror = mirror;
@@ -767,6 +853,8 @@ int main(void) {
             acr_gen1_stage ms;
             memset(&ms, 0, sizeof ms);
             EXPECT(o && g && acr_gen1_stage_parse(o, &ms) && acr_gen1_stage_parse_game(g, &ms) && ms.areas > 0);
+            if (g && ms.areas) reject_reload(&ms, g);
+            if (s==4 && o && g && ms.areas>=154) test_crater_camera(o,g);
             free(o); free(g);
             acr_gen1_stage_free(&ms);
         }

@@ -885,28 +885,17 @@ int missions_take_chain(void) {
             return 1;
         }
     SDL_Log("missions: %s can't be flown: Enter Factory remains retryable", id);
-    if (M.chain_offered) acr_gen1_mission_book(&g_record, "MOA-18", 0);
-    else acr_gen1_mission_book_practice(&g_record, "MOA-18", 0);
-    g_record_dirty = 1;
-    M.screen = MS_LIST;
-    refresh_folder(M.fight_row);   /* (prepare_sortie failed: fight_row is still Enter Factory's) */
-    missions_mail_check();
+    missions_stage_unavailable();
     say("FINAL MISSION UNAVAILABLE. CHECK YOUR GAME IMPORT.");
     return 0;
 }
 
-/* A missing/corrupt map is not a combat defeat. If Factory was already
- * cleared, preserve the existing failed-chain accounting and allow retry. */
+/* Only a flown finale settles Factory. Neither a missing list entry nor
+ * a failed map load is a sortie, including off-list practice. */
 void missions_stage_unavailable(void) {
     if (g_career_sortie) { missions_career_unavailable("NATIVE MAP UNAVAILABLE; NO PENALTY"); return; }
     const int row = M.chained ? M.chain_row : M.fight_row;
-    if (M.chained) {
-        if (M.fly_offered) acr_gen1_mission_book(&g_record, "MOA-18", 0);
-        else acr_gen1_mission_book_practice(&g_record, "MOA-18", 0);
-        g_record_dirty = 1;
-        missions_mail_check();
-    }
-    M.chained = 0;
+    M.chained = M.chain_offered = 0;
     M.chain_next = -1;
     M.screen = MS_LIST;
     refresh_folder(row);
@@ -1553,3 +1542,7 @@ void missions_draw(float hud_w, int elapsed_ms) {
         hints(M.rep.success ? "MISSION ACCOMPLISHED   A: CONTINUE" : "MISSION FAILED   A: CONTINUE");
     message(hud_w, elapsed_ms);
 }
+
+#ifndef __ANDROID__
+#include "missions_chain_check.inc"
+#endif

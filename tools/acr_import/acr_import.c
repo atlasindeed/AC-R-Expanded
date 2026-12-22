@@ -461,6 +461,27 @@ static int begin(void) {
     return 1;
 }
 
+/* Older exports silently omitted all unlit effects. The generated
+ * groups are the stable indicator, independent of texture packing. */
+static int have_effects(const char *dir, unsigned stage) {
+    char path[ACR_PATH_MAX + 64], line[256];
+    snprintf(path, sizeof path, "%s/extra.mtl", dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fclose(f);
+    snprintf(path, sizeof path, "%s/extra.obj", dir);
+    f = fopen(path, "rb");
+    if (!f) return 0;
+    unsigned groups = 0, slot = 32;
+    while (fgets(line, sizeof line, f)) {
+        if (line[0] == 'o' && sscanf(line, "o area%u", &slot) != 1) slot = 32;
+        if (line[0] == 'f' && slot < 32) groups |= 1u << slot;
+    }
+    fclose(f);
+    const unsigned want = stage == 3 ? 7u : 11u;
+    return (groups & want) == want;
+}
+
 int acr_import_refresh(const char *out_dir) { return acr_import_refresh_notify(out_dir, NULL, NULL); }
 
 int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), void *ctx) {
@@ -516,9 +537,19 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     int stages_again = 0;
     {
         snprintf(probe, sizeof probe, "%s/stages/18/gimmicks.txt", out_dir);
-        char head[1024] = "";
-        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); }
-        if (head[0] && !strstr(head, "# ship ")) {
+        /* The ship header moved past byte 1024 as the format grew.
+         * Read the comment lines rather than regenerating every stage
+         * and unit on each launch of a current import. */
+        int nonempty = 0, ship = 0;
+        if ((f = fopen(probe, "rb"))) {
+            char line[256];
+            while (fgets(line, sizeof line, f)) {
+                nonempty = 1;
+                if (!strncmp(line, "# ship ", 7)) { ship = 1; break; }
+            }
+            fclose(f);
+        }
+        if (nonempty && !ship) {
             snprintf(dir, sizeof dir, "%s/stages", out_dir);
             if (begin() && acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) { stages_again = 1; done |= 64; }
         }
@@ -623,6 +654,16 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
             if (acr_export_moa_units(unpacked, NULL, probe, dir, &n, err, sizeof err) && n) done |= 4;
         }
     } else { fclose(f); f = NULL; }
+    /* Keep other stages and user edits intact on the effects upgrade. */
+    for (unsigned stage = 3; stage <= 4; ++stage) {
+        snprintf(dir, sizeof dir, "%s/stages/%02u", out_dir, stage);
+        if (have_effects(dir, stage)) continue;
+        snprintf(probe, sizeof probe, "%s/GG/COM/FDAT/%03u.bin", unpacked, stage * 5 + 4);
+        FILE *source = fopen(probe, "rb");
+        if (!source) continue;
+        fclose(source);
+        if (begin() && acr_export_moa_effects(unpacked, stage, dir)) done |= 64;
+    }
     /* Project Phantasma's missions (2026-11-27), when both discs are in. */
     snprintf(probe, sizeof probe, "%s/missions/missions-pp.toml", out_dir);
     if (!(f = fopen(probe, "rb")) && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;

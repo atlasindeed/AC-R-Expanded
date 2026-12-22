@@ -24,6 +24,15 @@ int main(void) {
     CHECK(h.low < b.low && h.low > 0x7000 && h.low < 0x8800);
     /* going down: the long shake */
     r = rumble_for_hit(300, -50, 8000, 10); CHECK(r.ms == 700 && r.low == 0xFFFF);
+    CHECK(!rumble_for_meteor(0,400,10).ms);
+    CHECK(!rumble_for_meteor(396,395,10).ms);
+    CHECK(!rumble_for_meteor(396,396,0).ms);
+    CHECK(!rumble_for_meteor(396,470,10).ms);
+    r = rumble_for_meteor(396,396,10);
+    CHECK(r.ms==728 && r.low==65535 && !r.high);
+    r = rumble_for_meteor(396,469,5);
+    CHECK(r.ms==728 && r.low==32767);
+    CHECK(rumble_for_meteor(396,397,100).low==65535);
     if (!g_fail) printf("rumble: all passed\n");
     return g_fail ? 1 : 0;
 }

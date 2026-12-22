@@ -1,5 +1,5 @@
 #include "garage.h"
-#include "hub_ring.h"
+#include "nest_ring.h"
 #include "settings.h"
 #include "mail.h"
 #include "ui_style.h"
@@ -215,6 +215,8 @@ static const int *col_with_ai(int col) {
     return list;
 }
 static const int *col_list(int col) {
+    static const int ex[]={M_AR_EX,-1};
+    if (col==NEST_EX) return ex;
     if (col == X_GARAGE || col == X_SYSTEM) return col_with_ai(col);
     if (col != X_VERSUS || !g_linked) return k_col_items[col];
     if (g_split_rows) return g_partner_offer ? k_col_split_offer : k_col_split;
@@ -334,7 +336,9 @@ static void say(garage_ui *ui, const char *text) {
 void garage_init(garage_ui *ui) {
     memset(ui, 0, sizeof *ui);
     ui->xmb_col = X_GARAGE;
-    ui->xmb_pos = (float)X_GARAGE;
+    const char *nest=SDL_getenv("ACR_NEST_HUB");
+    ui->nest_enabled=!nest || SDL_strcmp(nest,"0")!=0;
+    ui->xmb_pos=(float)(ui->nest_enabled ? nest_slot(X_GARAGE) : X_GARAGE);
 }
 
 /* The hangar menu is showing (not a Rogue Arena run's garage). */
@@ -644,6 +648,29 @@ static garage_command xmb_input(garage_ui *ui, garage_data *d, garage_action a) 
     const int n = col_items(ui->xmb_col);
     if (ui->xmb_row >= n) ui->xmb_row = n - 1;
     const int col = ui->xmb_col, row = ui->xmb_row;
+    if (ui->nest_enabled) {
+        if (ui->nest_open && a==GA_CANCEL) {
+            ui->nest_open=0;
+            g_new_game_armed=g_disconnect_armed=0;
+            sfx_ui(SFX_UI_BACK);
+            return GC_NONE;
+        }
+        if (!ui->nest_open) {
+            if (ui->nest_ms) return GC_NONE;
+            if (a==GA_LEFT || a==GA_RIGHT) {
+                const int slot=acr_hub_step(nest_slot(col),a==GA_LEFT ? -1 : 1,NEST_COUNT,&ui->xmb_pos);
+                ui->xmb_col=nest_column(slot);
+                ui->xmb_row=0;
+                sfx_ui(SFX_UI_CURSOR);
+            } else if (a==GA_OK) {
+                ui->nest_open=1;
+                ui->xmb_hold_ms=0;
+                sfx_ui(SFX_UI_OK);
+            }
+            return GC_NONE;
+        }
+        if (ui->nest_ms<NEST_DOCK_MS || a==GA_LEFT || a==GA_RIGHT) return GC_NONE;
+    }
     if (a == GA_LEFT || a == GA_RIGHT) {
         ui->xmb_col = acr_hub_step(col, a == GA_LEFT ? -1 : 1, X_COLS, &ui->xmb_pos);
         ui->xmb_row = 0; ui->xmb_rpos = 0;
@@ -1172,6 +1199,7 @@ static void ease(float *pos, float to, int elapsed_ms) {
     if (*pos - to < 0.002f && to - *pos < 0.002f) *pos = to;
 }
 
+#include "nest_menu.inc"
 #define CRT_GREEN 0xc8, 0xff, 0xe6
 static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     const unsigned ms = (unsigned)ui->anim_ms;
@@ -2170,7 +2198,11 @@ static void emblem_draw(garage_ui *ui, const garage_data *d, float hud_w, int el
 
 void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     ui->anim_ms += elapsed_ms;
-    if (hangar_menu(ui)) { xmb_draw(ui, d, hud_w, elapsed_ms); return; }
+    if (hangar_menu(ui)) {
+        if (ui->nest_enabled) nest_draw(ui,hud_w,elapsed_ms);
+        else xmb_draw(ui,d,hud_w,elapsed_ms);
+        return;
+    }
     pop_clock(ui, elapsed_ms);
     if (ui->screen == 1) { assembly_draw(ui, d, hud_w, elapsed_ms); return; }
     if (ui->screen == 2) { shop_draw(ui, d, hud_w, elapsed_ms); return; }

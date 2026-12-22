@@ -42,6 +42,7 @@
   ],
   "cutscenes": [
     { "n": 0, "ticks": 355, "tracks": "camera, 2 general", "takes": [0, 4, 5, 6, 7, 8, 9, 10], "played_by": "intro",
+      "before_start": "held_radio", "radio": [{"tick": 10, "line": 63}],
       "note": "films the tank: takes every part (4-10), so they exist from the start of the fight; an engine that skips it must spawn 4-10 itself" }
   ],
   "effects": [

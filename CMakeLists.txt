@@ -57,6 +57,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_rank.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
+    src/gen1/acr_gen1_film.c
     src/gen1/acr_gen1_custom.c
     src/gen1/acr_gen1_roster.c
     src/gen1/acr_gen1_roster_data.c
@@ -385,6 +386,12 @@ add_test(NAME model COMMAND test_model ${CMAKE_CURRENT_BINARY_DIR}/test_model.pn
 add_executable(test_import tests/test_import.c)
 target_link_libraries(test_import PRIVATE acr_import_lib acr_model)
 add_test(NAME import COMMAND test_import ${CMAKE_CURRENT_BINARY_DIR}/test_import_work)
+if(ACR_MOA_TEST_IMPORT)
+    set_tests_properties(gen1_stage PROPERTIES ENVIRONMENT "ACR_STAGE_DIR=${ACR_MOA_TEST_IMPORT}/stages")
+    add_executable(test_moa_effects tests/test_moa_effects.c)
+    target_link_libraries(test_moa_effects PRIVATE acr_import_lib acr_model)
+    add_test(NAME moa_effects COMMAND test_moa_effects "${ACR_MOA_TEST_IMPORT}" "${CMAKE_CURRENT_BINARY_DIR}/test_moa_effects_work")
+endif()
 add_executable(test_moa_region tests/test_moa_region.c)
 target_link_libraries(test_moa_region PRIVATE acr_import_lib)
 add_test(NAME moa_region COMMAND test_moa_region)
@@ -457,6 +464,25 @@ if(ACR_BUILD_GAME)
         set(ACR_SDL_TARGET SDL3::SDL3-shared)
     else()
         add_executable(armored-corer WIN32 ${ACR_GAME_SOURCES})
+        add_test(NAME moa_desktop_chain COMMAND armored-corer --moa-chain-selftest)
+        add_test(NAME moa_desktop_save COMMAND armored-corer --moa-save-check)
+        add_test(NAME mission_reader COMMAND armored-corer --mission-reader-check)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_executable(save_short_write tests/save_short_write.c)
+            target_include_directories(save_short_write PRIVATE src/platform/sdl3)
+            target_link_libraries(save_short_write PRIVATE SDL3::SDL3-static)
+            add_test(NAME save_short_write COMMAND save_short_write)
+        endif()
+        # Private, opt-in integration check. Never fetch game content in CI.
+        if(NOT ACR_RENDER_GLES AND ACR_MOA_TEST_IMPORT)
+            add_test(NAME moa_carrier_audio COMMAND armored-corer --moa-carrier-audio-check "${ACR_MOA_TEST_IMPORT}")
+            add_test(NAME moa_native_factory COMMAND armored-corer --moa-factory-check "${ACR_MOA_TEST_IMPORT}")
+            add_test(NAME moa_native_opening COMMAND armored-corer --moa-opening-check "${ACR_MOA_TEST_IMPORT}")
+            set_tests_properties(moa_native_opening PROPERTIES ENVIRONMENT "ACR_CHECK_FILM_AUDIO=1;ACR_CHECK_REGULON_RETRY=1;ACR_CHECK_INTRUDERS_RETRY=1")
+            add_test(NAME moa_native_save COMMAND armored-corer --moa-save-check "${ACR_MOA_TEST_IMPORT}")
+            add_test(NAME moa_native_starts COMMAND armored-corer --moa-starts-check "${ACR_MOA_TEST_IMPORT}")
+            add_test(NAME moa_native_chase COMMAND armored-corer --moa-chase-check "${ACR_MOA_TEST_IMPORT}")
+        endif()
         set(ACR_SDL_TARGET SDL3::SDL3-static)
     endif()
     if(ACR_RENDER_GLES)
@@ -539,6 +565,9 @@ endif()
 
 add_executable(test_hub_ring tests/test_hub_ring.c)
 target_include_directories(test_hub_ring PRIVATE src/platform/sdl3)
+if(NOT MSVC)
+    target_link_libraries(test_hub_ring PRIVATE m)
+endif()
 add_test(NAME hub_ring COMMAND test_hub_ring)
 
 # AC1 behavioral oracle (MIT, byroweb); deliberately separate from game runtime.

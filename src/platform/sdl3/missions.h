@@ -35,6 +35,12 @@ const acr_gen1_hangar *missions_career_build(void);
 int missions_career_begin(void);
 void missions_career_unavailable(const char *reason);
 struct acr_gen1_battle;
+#if !defined(__ANDROID__) && !defined(ACR_GLES)
+struct acr_gen1_input;
+struct acr_gen1_actions;
+/* Local direct-sortie QA. Uses the native opening check's pad inputs. */
+void missions_meteor_pilot(const struct acr_gen1_battle *, struct acr_gen1_input *, struct acr_gen1_actions *);
+#endif
 void missions_career_result(const struct acr_gen1_battle *, int time_up, int aborted);
 
 /* Resume a saved, offered-story finale whose ending was interrupted. */
@@ -120,6 +126,10 @@ void missions_settle_other(acr_gen1_hangar *h, int result, int32_t ap_left, int3
  * Mission at once. After missions_fight_over, 1 = that sortie is prepared
  * (start it as MC_SORTIE). */
 int missions_take_chain(void);
+#include "acr_gen1_arena.h"
+typedef int (*missions_disk_probe)(acr_gen1_hangar *, acr_gen1_arena *);
+int missions_disk_check(const char *root, missions_disk_probe probe, int chase);
+int missions_chain_selftest(const char *root, int fly);
 void missions_stage_unavailable(void);
 int missions_seraph_enhanced(void);
 /* Before missions_fight_over: 1 when the fight was flown together (co-op). */

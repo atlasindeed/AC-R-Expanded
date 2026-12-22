@@ -443,6 +443,11 @@ static const char *next_int(const char *p, const char *e, long *out, int *ok) {
 }
 
 int acr_gen1_stage_parse_game(const char *text, acr_gen1_stage *s) {
+    /* This pass attaches one game layer to a fresh stage or its OBJ.
+     * Capacity counters and the model lookup belong to this parse only.
+     * Reject a second layer before touching the original or its indices. */
+    if (!text || !s || s->areas || s->area || s->gmodels || s->gmodel ||
+        s->area_blocks || s->poly_blocks || s->wide_world) return 0;
     /* Model numbers -> index into s->gmodel (1,024 model numbers). */
     int16_t index[1024];
     for (int i = 0; i < 1024; ++i) index[i] = -1;

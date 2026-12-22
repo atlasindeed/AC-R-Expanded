@@ -863,11 +863,40 @@ static int forecastable_missile(const acr_gen1_battle *b, int me, const acr_gen1
     return w && !w->blast_on && !w->timed;
 }
 
+/* M91O: estimate time to a nearby timed burst in 1/256 native ticks.
+ * Match the integer range counter and include the last whole step.
+ * Contact or terrain may cause earlier detonation. Record zero expands
+ * to (100 + 15*512 - 105*26)/4 world units over its lifetime. */
+static int nearby_burst(const acr_gen1_battle *b, const acr_gen1_ac *a,
+                        const acr_gen1_shot *s, int64_t dx, int64_t dy, int64_t dz,
+                        int step, int rate, int *escape) {
+    if (s->missile || s->bomb || s->wave || s->streak ||
+        s->owner >= acr_gen1_battle_fighters(b)) return -1;
+    const acr_gen1_weapon *w = acr_gen1_battle_shot_weapon(b,s);
+    if (!w || !w->timed || !w->blast_on || w->blast || w->straight || s->fuse > w->range) return -1;
+    const int64_t advance = (int64_t)w->speed * rate / step;
+    if (advance <= 0) return -1;
+    const int64_t n = ((int64_t)s->fuse - s->travelled + advance - 1) / advance;
+    const int64_t time = n * rate * 256 / step;
+    if (time > 8 * 256) return -1;
+    const int64_t bx = dx + n * s->vx / 64, bz = dz + n * s->vz / 64;
+    const int64_t x = bx - time * a->vx / (256 * 64);
+    const int64_t y = dy + n * s->vy / 64 - time * a->vy / (256 * 64);
+    const int64_t z = bz - time * a->vz / (256 * 64);
+    const int reach = 1262;
+    if (x < -reach || x > reach || y < -reach || y > reach || z < -reach || z > reach) return -1;
+    if (x*x+y*y+z*z >= reach*reach) return -1;
+    /* Quick boost replaces horizontal velocity. Steer from our current
+     * position, even when coasting would carry us beyond the burst. */
+    *escape = bx || bz ? (int)angle_of(-bx,-bz) : -1;
+    return (int)time;
+}
+
 /* Predict a short relative-motion encounter with a hostile projectile.
  * Guns travel per simulation step, missiles per native tick. Convert to a
  * common native-tick basis before projecting. This is a short observation,
  * not access to future RNG, homing decisions or damage outcomes. */
-static int modern_threat(const acr_gen1_battle *b, int me, uint16_t *heading, int precise, int *complex) {
+static int modern_threat(const acr_gen1_battle *b, int me, uint16_t *heading, int precise, int fuse_response, int *complex, int *escape) {
     const acr_gen1_fighter *f = &b->f[me];
     const acr_gen1_ac *a = &f->ac;
     const int height = f->legs == ACR_GEN1_LEGS_TWO ? 225 : 150;
@@ -877,6 +906,7 @@ static int modern_threat(const acr_gen1_battle *b, int me, uint16_t *heading, in
     const int rate = b->step_rate && b->gen1_rate ? b->gen1_rate : 1;
     int best = 8 * 256 + 1;
     *complex = 0;
+    *escape = -1;
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active || s->owner == me || s->mine ||
@@ -885,13 +915,25 @@ static int modern_threat(const acr_gen1_battle *b, int me, uint16_t *heading, in
         const int64_t dy = ((int64_t)s->y - a->y) / 64 + height / 2;
         const int64_t dz = ((int64_t)s->z - a->z) / 64;
         if (dx < -8000 || dx > 8000 || dz < -8000 || dz > 8000) continue;
+        if (fuse_response && s->fuse > s->travelled) {
+            int away;
+            const int burst = nearby_burst(b,a,s,dx,dy,dz,step,rate,&away);
+            if (burst >= 0) {
+                *complex = 1;
+                if (burst < best) {
+                    best = burst;
+                    *escape = away;
+                    *heading = angle_of(s->vx,s->vz);
+                }
+            }
+        }
         if (precise && s->owner < acr_gen1_battle_fighters(b) &&
             !s->missile && !s->wave && !s->bomb && !s->streak && !s->fuse) {
             const acr_gen1_weapon *w = acr_gen1_battle_shot_weapon(b,s);
             if (w && !w->blast_on && !w->timed) {
                 int entry; uint16_t dir;
                 if (direct_threat(b,a,s,radius,height,&entry,&dir,8) && entry < best) {
-                    best=entry; *heading=dir;
+                    best=entry; *heading=dir; *escape=-1;
                 }
                 continue;
             }
@@ -910,7 +952,7 @@ static int modern_threat(const acr_gen1_battle *b, int me, uint16_t *heading, in
         const int margin = radius + 100;
         if (x*x + z*z > (int64_t)margin * margin || y < -height/2-80 || y > height/2+80) continue;
         if (precise < 3 || !forecastable_missile(b,me,s)) *complex = 1;
-        if (t < best) { best = (int)t; *heading = angle_of(vx,vz); }
+        if (t < best) { best = (int)t; *heading = angle_of(vx,vz); *escape = -1; }
     }
     return best <= 8 * 256;
 }
@@ -1086,7 +1128,8 @@ void acr_gen1_ai_step_timed(acr_gen1_ai *ai, const acr_gen1_battle *b, int me, i
      * red zone. Discretionary actions respect it; emergency dodges may spend it. */
     const int duel = acr_gen1_battle_fighters(b) == 2 &&
         !b->units && !b->mission.map && !b->mission.own;
-    const int defense = ai->energy_policy == ACR_AI_DEFENSE_AUTO ?
+    const int fuse_response = ai->energy_policy == ACR_AI_DEFENSE_FUSE;
+    const int defense = (ai->energy_policy == ACR_AI_DEFENSE_AUTO || fuse_response) ?
         (duel && ai->prof.skill == 100 ? 3 : 0) : ai->energy_policy;
     const int budget = defense == 1 && f->def && v.energy_max > 0;
     const int32_t quick_cost = budget ? acr_gen1_quick_cost(f->def,v.state == ACR_GEN1_AIR) : 0;
@@ -1348,15 +1391,16 @@ void acr_gen1_ai_step_timed(acr_gen1_ai *ai, const acr_gen1_battle *b, int me, i
     /* A threat must cross our predicted body in the next eight native ticks.
      * Try the preferred perpendicular side, then the other if obstructed. */
     uint16_t incoming;
-    int complex_threat;
+    int complex_threat, escape;
     const int quick_ready=f->def && !f->ac.quick_cool && !v.drained &&
         (budget ? v.energy > quick_cost : v.energy > reserve + acr_gen1_quick_cost(f->def,v.state == ACR_GEN1_AIR));
     const int ordinary_ready=(defense>=3 && defense<=5) && v.state==ACR_GEN1_GROUND && lock && !in->boost && !act->blade;
     if (ai->pl.dodge && f->def && !v.edge && !f->stagger && !f->recover_ms && !f->kneeling && !v.swinging &&
         !f->ac.quick_ticks && !f->ac.quick_pending &&
         (v.state == ACR_GEN1_GROUND || v.state == ACR_GEN1_AIR) &&
-        (quick_ready || ordinary_ready) && modern_threat(b,me,&incoming,defense >= 4 ? 3 : defense >= 2 ? defense-1 : 0,&complex_threat)) {
+        (quick_ready || ordinary_ready) && modern_threat(b,me,&incoming,defense >= 4 ? 3 : defense >= 2 ? defense-1 : 0,fuse_response && duel,&complex_threat,&escape)) {
         uint16_t dodge = (uint16_t)((incoming + (ai->strafe < 0 ? -1024 : 1024)) & 4095);
+        if (escape >= 0 && modern_dodge_clear(b,me,&v,(uint16_t)escape)) dodge = (uint16_t)escape;
         int ordinary=0;
         if (ordinary_ready && !complex_threat) {
             /* Preserve a safe planned trajectory first. Then try cheap

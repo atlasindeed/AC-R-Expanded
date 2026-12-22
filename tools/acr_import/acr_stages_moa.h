@@ -22,6 +22,10 @@
 int acr_export_moa_stages(const char *unpacked_dir, const char *out_dir, uint32_t *stages,
                           char *err, size_t err_size);
 
+/* Rebuild just one map's extra.obj/.mtl and texture pages from a
+ * previously unpacked MoA disc. dir is the individual stage directory. */
+int acr_export_moa_effects(const char *unpacked, unsigned stage, const char *dir);
+
 /* Project Phantasma's 17 mission maps (2026-11-27): its FDAT 5m+4 (no
  * first chunk) and RTIM m, from <pp>/unpacked, written as stages
  * ACR_PP_STAGE_BASE + m (50-66). Lit with Master of Arena's light sets. */

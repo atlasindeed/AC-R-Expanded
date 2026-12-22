@@ -166,7 +166,9 @@ int acr_gen1_stage_segment_area(const acr_gen1_stage *s, const int32_t a[3], con
  * and floors"). Positions and steps in the engine's world (x mirrored
  * against the game's), whole world units, y down. ---- */
 
-/* Adds the game's collision (collision.txt) to a parsed stage. 1 on success. */
+/* Attach collision.txt once to a zeroed or OBJ-only stage. Return 1 on
+ * success. A second attachment returns 0 and leaves the live stage intact.
+ * Free and rebuild the stage before replacing a loaded game layer. */
 int acr_gen1_stage_parse_game(const char *text, acr_gen1_stage *s);
 
 /* AC +0x28 / +0x2A (the stage box: 100 either side, 212 tall), +0x72 (75),

@@ -157,6 +157,7 @@ enum {
     ACR_MSC_PLAYER_IN_SECTION_BOX,
     ACR_MSC_DOOR_FULLY_OPEN,
     ACR_MSC_LIFT_ARRIVED,
+    ACR_MSC_PLACEMENT_BELOW_Y, /* active placement a below world coordinate b */
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -167,6 +168,7 @@ enum {
     ACR_MSA_REMOVE_POINT, ACR_MSA_GIVE_PART, ACR_MSA_RAVEN_BEATEN, ACR_MSA_HOLD_CONTROLS,
     ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE,
     ACR_MSA_FREEZE,            /* {"freeze": [n...]}: placement n stops (acr_gen1_unit.frozen; m14 0x800A24F4) */
+    ACR_MSA_THAW,              /* Resume an existing placement without respawning it. */
     ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
     ACR_MSA_BREAK_SECTIONS,    /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
     ACR_MSA_HARDEN,            /* {"harden": [s...]}: our mission files: those breakables take no more hits (stay whole) */
@@ -243,6 +245,15 @@ typedef struct acr_gen1_mspec_route {
     uint16_t speed;
 } acr_gen1_mspec_route;
 
+/* One placement held in a keyed pose. Camera offsets are in world
+ * axes, relative to the actor's feet (FDAT 207, command 100D). */
+typedef struct acr_gen1_actor_shot {
+    int16_t eye[3], aim[3];
+    uint8_t record, animation, travel;
+    uint8_t sound, volume;
+    uint16_t cut, fade;
+} acr_gen1_actor_shot;
+
 typedef struct acr_gen1_mspec {
     acr_gen1_mspec_route route[ACR_GEN1_MSPEC_ROUTES];
     uint8_t routes;
@@ -254,6 +265,8 @@ typedef struct acr_gen1_mspec {
      * 0x8009105C (m3, m5, m13, m14, m19): no frozen ticks, no COM 151, no
      * sound 35; control from the first tick. */
     uint8_t  no_start;
+    uint8_t  held_intro;   /* one-based cut index, runs before mission tick zero */
+    uint8_t  intro_radio;  /* one-based cut index, radio track before the normal start */
     uint8_t  player_start;     /* placement */
     uint8_t  smoke_wrecks;     /* an effects entry "smoke_emitter": destroyed guns keep smoking */
     acr_gen1_mspec_unit unit[ACR_GEN1_MSPEC_UNITS];
@@ -283,6 +296,7 @@ typedef struct acr_gen1_mspec {
 #define ACR_GEN1_MSPEC_MOVE_NUMS 6
 #define ACR_GEN1_MSPEC_PUT_AT    (-2)
     struct { uint8_t n, count, radios, secs, moves, hook_acts; uint16_t first, ticks, radio_first, sec_first, move_first, hook_first; } cut[ACR_GEN1_MSPEC_CUTS];
+    acr_gen1_actor_shot shot[ACR_GEN1_MSPEC_CUTS];
     uint8_t  cuts;
     /* "player": {"start": {"rides_lift": n}}: the player starts on lift n
      * (map section) and is carried when a skipped cutscene moves it; then it
@@ -392,6 +406,16 @@ enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE,
        ACR_MSO_FADE_FROM_WHITE /* from white to clear (m4's fade after its film, 0x800A3D58: the same
                                 * additive fade, mode byte 1, that the film's hook takes to white) */,
        ACR_MSO_BREACH };
+typedef struct acr_gen1_fall {
+    uint8_t on, model, meteor;
+    int16_t from[3], to[3], step[3];
+    uint16_t ticks, left;
+    int32_t speed;
+    uint32_t launch;            /* first film tick showing the body */
+    uint32_t contact;           /* film tick of terrain contact, 0 until then */
+    int32_t center[3];          /* game axes, before projecting the wave to ground */
+} acr_gen1_fall;
+
 typedef struct acr_gen1_mspec_run {
     uint8_t  on;               /* a spec runs this mission */
     uint8_t  frozen;           /* the start sequence holds the fight */
@@ -434,13 +458,20 @@ typedef struct acr_gen1_mspec_run {
      * film_ev is the event (-1: none waiting). */
     int8_t   film_ev;
     uint8_t  film_k;
+    uint8_t  actor_cut;         /* one-based cut, 0 outside a held actor shot */
+    uint16_t actor_tick;        /* frame within the shot, independent of mission time */
+    int16_t  actor_from[3];    /* origin before the shot keyed its placement */
+    uint8_t  finale_cut;       /* one-based camera cut on the Seraph descent */
+    uint16_t finale_tick;      /* camera and radio clock within that cut */
+    uint16_t intro_left;        /* pre-start film ticks remaining */
+    uint16_t film_phase;        /* fractional legacy time while combat is paused */
     /* Sounds, music, fades, parts and Ravens for the platform: entry k is
      * out[k % OUTBOX]; out_serial counts them. */
     struct { uint8_t kind; int16_t v; } out[ACR_GEN1_MSPEC_OUTBOX];
     uint16_t out_serial;
     /* A "fall" in flight (ACR_MSA_FALL): extra model slot `model`, from
      * `from` to `to` (game axes), `left` of `ticks` ticks to go; 0 = none. */
-    struct { uint8_t on, model; int16_t from[3], to[3]; uint16_t ticks, left; int32_t speed; } fall;
+    acr_gen1_fall fall;
     uint8_t  gim_ready;        /* acr_gen1_mspec_gimmicks has set the map's moving parts up */
     uint8_t  steer;            /* the steering's state byte (m1 0x800AC144): 0, then 1..`after` */
 } acr_gen1_mspec_run;

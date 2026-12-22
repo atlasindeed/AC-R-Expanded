@@ -3,6 +3,7 @@
  * here is matched by eye to the original for now, not mapped from its code
  * yet. Sizes are world units (an AC stands about 212 tall), times ms. */
 #include "fx.h"
+#include "mission_cues.h"
 #include "../../gen1/acr_gen1_stage.h"
 #include "acr_gen1_eac.h"
 
@@ -514,7 +515,10 @@ void fx_set_rig(int fighter, const fx_rig *rig) {
 
 static struct { int lit, out, have, at; float lat; } g_slash[ACR_GEN1_MAX_FIGHTERS];
 
+static uint32_t next_cue;
+
 void fx_reset(void) {
+    next_cue = 0;
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) { g_slash[k].lit = g_slash[k].out = -1; g_slash[k].have = 0; }
     memset(g_part, 0, sizeof g_part);
     memset(g_chip, 0, sizeof g_chip);
@@ -1460,6 +1464,27 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             part *q = spawn(SH_SMOKE, 1, B_SEMI, p, 1800, 120, 400, 70, 66, 62, 140);
             q->spin = rnd() * 6.283f; q->rise = 0.12f;
         }
+    }
+
+    /* Consume simulation ticks once, even at higher rendering rates. */
+    const uint32_t end = b->mission.run.on ? b->mission.run.tick : 0;
+    if (next_cue > end) next_cue = end;
+    if (end - next_cue > 22) next_cue = end - 22;
+    for (; next_cue < end; ++next_cue) {
+        float pos[3];
+        int cue = mission_cue(b, next_cue, pos);
+        if (cue == CUE_SMOKE) {
+            part *q = spawn(SH_SMOKE, 1, B_SEMI, pos, 1500, 80, 310, 80, 76, 72, 110);
+            q->spin = rnd() * 6.283f;
+            q->rise = 0.12f;
+        } else if (cue == CUE_BREACH && g_splashes) {
+            for (int j=0; j<24; ++j) {
+                float angle=j*(6.2831853f/24);
+                float q[3]={pos[0]+180*cosf(angle),pos[1],pos[2]+180*sinf(angle)};
+                water_drop(q,0.55f+rnd()*0.5f,0.35f+rnd()*0.4f,angle,24);
+                if (!(j%3)) water_mist(q,NULL,800,110,390,165);
+            }
+        } else if (cue == CUE_LIFT_BLAST) explosion(pos, 2.5f, 0);
     }
 
     /* A mission's hull pieces that broke (a spec's "hull_smoke"; mission 1's

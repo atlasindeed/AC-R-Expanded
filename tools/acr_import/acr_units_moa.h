@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* First effect marker of a mission piece, in model axes. No generated
+ * file required for existing imports. */
+int acr_moa_unit_marker(const uint8_t *data, size_t size, unsigned slot, unsigned piece, int16_t point[3]);
+
 /* Master of Arena mission units (FDAT 5s+4 chunk 2 of mission maps 0-19:
  * the enemies, vehicles, turrets and buildings) and the objects that place
  * them (chunk 13), as readable files. Notes: docs/research/gen1-stages.md,

@@ -72,6 +72,8 @@ typedef struct demo_units {
     acr_mesh extra;
     acr_mtl extra_mtl;
     uint32_t extra_tex[ACR_MTL_MAX];
+    uint32_t spray_tex;
+    float spray_offset[2][2];  /* held pose, local render X/Z */
 } demo_units;
 
 /* Loads mission map `map`'s objects and their units; returns the number of
@@ -115,9 +117,8 @@ int  demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int 
  * them, in their state's animation (MTs) or animation 0, blinking when hit
  * and gone once destroyed; the rest standing in animation 0. b may be NULL. */
 void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, const acr_lighting *light);
-/* Draws extra model `slot` (72 + n) at pos (engine world, y up), turned
- * `spin` radians about the axis `dir` points along (a unit vector, engine
- * world). 0 when the map has no such model. */
-int  demo_units_draw_extra(const demo_units *u, int slot, const float pos[3], const float dir[3], float spin);
+/* Mission extra models, synchronized to the film clock. */
+void demo_units_draw_spray(const demo_units *u, const acr_gen1_battle *b, const float fwd[3]);
+void demo_units_draw_film(const demo_units *u, const acr_gen1_battle *b, float fraction);
 
 #endif

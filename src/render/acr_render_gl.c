@@ -514,6 +514,7 @@ void acr_hud_sprite_turned(uint32_t texture, int tex_w, int tex_h, float u, floa
 }
 
 uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
+    if (!glGenTextures) return 0; /* Windowless mission checks load CPU geometry before GL initialization. */
     GLuint t = 0;
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_2D, t);

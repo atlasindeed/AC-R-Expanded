@@ -3,10 +3,15 @@
   "game": "moa",
   "slot": 6,
   "name": "Assist Marine Lab",
-  "detail": "outline",
+  "detail": "full",
   "data": "moa-m06.json",
   "module": {
-    "every_tick": "0x800A641C"
+    "every_tick": "0x800A641C",
+    "init": "0x800A5CB4",
+    "event": "0x800A5CBC",
+    "results": "0x800A5CAC",
+    "on_destroy": "0x800A5CAC",
+    "map_setup": "0x800A5CAC"
   },
   "player": {
     "start": {
@@ -18,14 +23,14 @@
     {
       "type": 1,
       "kind": "big-mt",
-      "rules": "enemy-units.md \u00a78c",
+      "rules": "enemy-units.md §8c",
       "role": "target",
       "note": "placement 6 (AP 18,000, flag 0x40): rises from the sea"
     },
     {
       "type": 2,
       "kind": "mt-7000",
-      "rules": "enemy-units.md \u00a78c",
+      "rules": "enemy-units.md §8c",
       "role": "enemy",
       "note": "placements 7-11"
     },
@@ -94,6 +99,20 @@
   "fail": [],
   "events": [
     {
+      "id": "opening",
+      "when": {
+        "ticks_after_load": 0
+      },
+      "do": [
+        {
+          "cutscene": 0,
+          "code": "0x200"
+        }
+      ],
+      "once": true,
+      "src": "US FDAT 030 0x800A641C"
+    },
+    {
       "id": "mts_down",
       "when": {
         "deployed_destroyed": [
@@ -106,30 +125,26 @@
       },
       "do": [
         {
-          "section_command": {
+          "unlock": {
             "sections": [
               132,
               133
             ],
-            "cmd": 1
+            "stays_open": 4
           }
         }
       ],
       "once": true,
-      "src": "decoded mission hook + Phase 12 sequencing"
+      "src": "US FDAT 030 0x800A6624-6664"
     },
     {
       "id": "deck_open",
       "when": {
         "after_event": "mts_down",
-        "all": [
-          {
-            "door_fully_open": 132
-          },
-          {
-            "door_fully_open": 133
-          }
-        ]
+        "section_state": {
+          "section": 132,
+          "state": "not 0"
+        }
       },
       "do": [
         {
@@ -143,7 +158,47 @@
           ]
         },
         {
+          "freeze": [
+            4
+          ]
+        },
+        {
+          "cutscene": 1,
+          "code": "0x1301"
+        },
+        {
+          "unlock": {
+            "sections": [
+              132,
+              133
+            ],
+            "stays_open": 3
+          }
+        },
+        {
+          "cutscene": 2,
+          "code": "0x202"
+        },
+        {
           "marine_emerge": 6
+        }
+      ],
+      "once": true,
+      "src": "US FDAT 030 0x800A666C-6738"
+    },
+    {
+      "id": "surfaced",
+      "when": {
+        "ticks_after": {
+          "event": "deck_open",
+          "ticks": 271
+        }
+      },
+      "do": [
+        {
+          "thaw": [
+            4
+          ]
         },
         {
           "message": 37,
@@ -151,7 +206,29 @@
         }
       ],
       "once": true,
-      "src": "decoded mission hook + Phase 12 sequencing"
+      "src": "US FDAT 030 0x800A641C"
+    },
+    {
+      "id": "overboard",
+      "when": {
+        "after_event": "deck_open",
+        "placement_below_y": {
+          "placement": 4,
+          "y": 30000
+        },
+        "not": {
+          "after_event": "barrel_departure"
+        }
+      },
+      "do": [
+        {
+          "remove_unit": [
+            4
+          ]
+        }
+      ],
+      "once": true,
+      "src": "US FDAT 030 0x800A686C. Remove before evaluating the normal Barrel loss branch."
     },
     {
       "id": "barrel_down",
@@ -228,7 +305,7 @@
       },
       "do": [
         {
-          "hold_controls": 60
+          "hold_controls": 65535
         },
         {
           "freeze": [
@@ -256,7 +333,7 @@
         }
       ],
       "once": true,
-      "src": "ACG1PLUS full spec: black fade at 29, 60-tick survivor ending, no line 153"
+      "src": "ACG1PLUS full spec: black fade at 29, 60-tick minimum before departure. FDAT 034 film 4 supplies line 153"
     },
     {
       "id": "win",
@@ -264,9 +341,17 @@
         "ticks_after": {
           "event": "barrel_departure",
           "ticks": 60
-        }
+        },
+        "radio_idle": true
       },
       "do": [
+        {
+          "hold_controls": 0
+        },
+        {
+          "cutscene": 4,
+          "code": "0x1304"
+        },
         {
           "remove_unit": [
             4
@@ -278,13 +363,15 @@
         }
       ],
       "once": true,
-      "src": "decoded mission hook + Phase 12 sequencing"
+      "src": "Wait for ranked line 37 on a fast kill so it cannot suppress the skipped film cue."
     }
   ],
   "cutscenes": [
     {
       "n": 0,
       "ticks": 220,
+      "before_start": "held_radio",
+      "radio": [{"tick": 20, "line": 100}],
       "takes": [
         0
       ]
@@ -304,6 +391,7 @@
     {
       "n": 3,
       "ticks": 270,
+      "radio": [{"tick": 0, "line": 36}],
       "takes": [
         0,
         6
@@ -312,6 +400,7 @@
     {
       "n": 4,
       "ticks": 350,
+      "radio": [{"tick": 200, "line": 153}],
       "takes": []
     }
   ],
@@ -330,16 +419,14 @@
     "next_mission": null
   },
   "unsure": [
-    "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-    "ACR has this mission in code already (map 6, acr_gen1_mission.c); cross-check its steps against this outline.",
-    "Phase 12: Barrel is allied (original team 1, range zero); retains placeholder movement. Reuses legacy 270-tick emergence track with original decoded points/animations; no camera cinematic. Door movement remains generic.",
-    "R5 uses ACG1PLUS corrected ending fade and radio behavior. Paired doors remain automatic provisional sequence; full original door interaction, water effects and cinema remain pending."
+    "Contact and Use reach approximate the original interaction sender. The native climb replaces film 3. Camera, water effects, allied AI and departure staging remain approximate."
   ],
   "src": {
     "objectives": "code",
     "events": "code (missions.md)",
     "units": "code (survey) + data",
-    "player": "guess"
+    "player": "guess",
+    "hooks": "ACG1PLUS PR 74, moa-m06.json (US). Native timing and film substitutions documented in M91BA."
   },
   "required_records": [
     4,

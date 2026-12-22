@@ -1,3 +1,4 @@
+#include "nest_loading.h"
 #include "ui_style.h"
 
 #include <SDL3/SDL.h>
@@ -70,13 +71,14 @@ void ui_select(float x, float y, float w, float h) {
                           * the time alone could run out on them */
 
 static uint64_t g_start_ms;
-static int g_fight, g_on, g_frames;
+static int g_fight, g_on, g_frames, g_nest;
 static uint64_t g_hold_ms;        /* into a fight: the last load (from the card's start) + SORTIE_BUFFER_MS */
 static uint64_t g_last_draw_ms;   /* the card's last frame, to see slow (loading) frames */
 static float g_fill;              /* the bar, never going back when the hold grows */
 
-void ui_transition_start(int to_fight, uint64_t now_ms) {
+void ui_transition_start(int to_fight, uint64_t now_ms, int nest) {
     g_start_ms = now_ms;
+    g_nest = nest;
     g_fight = to_fight;   /* 0 a menu fade, 1 into a fight, 2 out of one (back to the hub) */
     g_on = 1;
     g_frames = 0;
@@ -180,6 +182,63 @@ static void hub_open_draw(float hud_w, uint64_t t) {
     }
 }
 
+/* Draw one row of diagonal recesses per batch on typical displays. */
+static void nest_field(float width, uint8_t a) {
+    acr_hud_rect(0, 0, width, 480, 37, 31, 36, a, 1);
+    acr_vtx row[48 * 12];
+    for (int y = -32; y < 480; y += 32) {
+        int n = 0;
+        for (float x = -48; x < width; x += 48) {
+            /* Two triangles for the center and one for each beveled end. */
+            static const int order[] = {0,1,5, 1,2,5, 5,2,4, 2,3,4};
+            static const int dx[] = {0,4,24,36,32,12}, dy[] = {24,16,-4,0,8,28};
+            for (int i = 0; i < 12; ++i) {
+                int k = order[i];
+                uint8_t shade = k < 3 ? 11 : 27;
+                row[n++] = (acr_vtx){x+dx[k], y+dy[k], 0, shade, shade, shade+4, a, 0, 0};
+            }
+            if (n == 48 * 12) { acr_render_tris(row, n, 0); n = 0; }
+        }
+        if (n) acr_render_tris(row, n, 0);
+    }
+}
+
+/* Procedural stand-in for the gold crest. Coordinates relative to its center. */
+static void nest_crest(float cx, uint8_t a) {
+    static const int triangles[][6] = {
+        {-86,-18, 0,-62, 86,-18}, {-86,-18, 86,-18, 0,62},
+        {-77,-17, 0,-6, -51,7}, {-51,7, -27,-17, 55,-5},
+        {-65,-16, -51,-35, -44,-11}, {-47,-12, -36,-43, -20,-9},
+        {-30,-13, -13,-40, -5,-10}, {-15,-11, 1,-55, 11,-10},
+        {4,-11, 12,-33, 32,-7}, {21,-10, 29,-39, 47,-6},
+        {37,-9, 48,-31, 58,-8}, {52,-7, 60,-24, 75,-17},
+        {-16,-12, 75,-17, 49,4}, {75,-17, 0,54, -15,39},
+        {-15,39, 29,6, 66,-8}, {-62,-21, 60,-17, -21,-6}
+    };
+    acr_vtx v[SDL_arraysize(triangles) * 3];
+    int n = 0;
+    for (size_t i = 0; i < SDL_arraysize(triangles); ++i) {
+        for (int j = 0; j < 6; j += 2) {
+            int y = triangles[i][j+1];
+            v[n++] = (acr_vtx){cx+triangles[i][j], 199+y, 0,
+                i >= 2 ? 255 : 6, i >= 2 ? 213-y/2 : 6, i >= 2 ? 18 : 9, a, 0, 0};
+        }
+    }
+    acr_render_tris(v, n, 0);
+    acr_hud_text_size(cx-96, 273, "RAVENS' NEST", 16, 211, 26, 54, a);
+}
+
+static void nest_loading(float width, float progress, uint8_t a) {
+    nest_field(width, a);
+    nest_crest(width * 0.5f, a);
+    const float x = nest_margin(width, progress), span = width - 2*x;
+    if (span <= 0) return;
+    const uint8_t glow[] = {103, 30, 245, 0}, edge[] = {118, 24, 247, a};
+    hs_quad(x, 327, span, 11, glow, edge);
+    hs_quad(x, 342, span, 11, edge, glow);
+    acr_hud_rect(x, 338, span, 4, 216, 125, 255, a, 1);
+}
+
 void ui_transition_draw(float hud_w, uint64_t now_ms) {
     if (!g_on) return;
     uint64_t t = now_ms - g_start_ms;
@@ -200,6 +259,11 @@ void ui_transition_draw(float hud_w, uint64_t now_ms) {
     }
     if (t >= hold + CARD_OUT_MS) { g_on = 0; return; }
     const uint8_t a = t <= hold ? 255 : (uint8_t)(255 - 255 * (t - hold) / CARD_OUT_MS);
+    if (g_nest) {
+        g_fill = nest_progress(g_fill, (float)t / (float)hold);
+        nest_loading(hud_w, g_fill, a);
+        return;
+    }
     acr_hud_rect(0, 0, hud_w, 480, 0x14, 0x15, 0x18, a, 1);
     const uint8_t t0[4] = { 160, 175, 190, (uint8_t)(36 * a / 255) }, t1[4] = { 40, 50, 60, (uint8_t)(128 * a / 255) };
     hs_quad(0, 0, hud_w, 480, t0, t1);
