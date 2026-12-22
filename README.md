@@ -1,6 +1,6 @@
 # Project AC:R Expanded
 
-**A personal, native C rebuild of first-generation Armored Core for PC, with modern controls, AI pilots and online versus play.**
+**A personal, native C rebuild of first-generation Armored Core for PC, with modern controls, AI pilots and a focus on single-player missions and Arena battles.**
 
 I’m starting with *Armored Core: Master of Arena* (MoA) and working toward playable parity across the original PlayStation trilogy, including *Armored Core* (AC1) and *Project Phantasma*. The engine builds on [Armored-CoreR](https://github.com/Hatdagger/Armored-CoreR). It implements game behavior directly in C without recompiling the PlayStation executable.
 
